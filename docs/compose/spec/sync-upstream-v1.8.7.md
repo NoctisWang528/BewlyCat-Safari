@@ -7,4 +7,8 @@
 - 壁纸随上游改用分键存储，上传时同时写入新图及索引，保留仍被另一主题引用的图片。
 - 首页采用上游原生滚动。验收重点为网页全屏和 Bewly 宽屏下的滚轮音量、正在关注列表分页、设置搜索及视频抽屉滚动。
 
-本地候选等待用户在 Safari 验收。发布说明按上游 [v1.8.6](https://github.com/keleus/BewlyCat/releases/tag/v1.8.6) 与 [v1.8.7](https://github.com/keleus/BewlyCat/releases/tag/v1.8.7) 整理。
+2026-12-08 用户确认发布，验收提交为 `912b9b6a`。发布说明按上游 [v1.8.6](https://github.com/keleus/BewlyCat/releases/tag/v1.8.6) 与 [v1.8.7](https://github.com/keleus/BewlyCat/releases/tag/v1.8.7) 整理。
+
+[Safari Release](https://github.com/NoctisWang528/BewlyCat-Safari/releases/tag/v1.8.7-safari.1) 包含 macOS ZIP 与校验文件。ZIP 的 SHA-256 为 `cbccf87275d677e3ed188e8ae804feb64cd397675bd12ec7001b8bb61e220fd2`。App 使用 Apple Development 签名，未经 Apple 公证，适用于 macOS 27.0 及以上的 Apple silicon Mac。
+
+已验收的 App 移至 `/Applications/BewlyCat Safari.app`。安装结果与发布 ZIP 解压内容逐文件一致，162 个内嵌资源与 Xcode 和 WebExtension 构建一致。系统已从 Applications 注册扩展，旧版 App 与两个 BewlyCat DerivedData 目录已移入废纸篓。
