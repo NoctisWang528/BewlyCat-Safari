@@ -195,8 +195,8 @@ assert(fileExists(contentBundlePath), 'Safari content module missing')
 if (fileExists(contentBundlePath)) {
   const contentCode = fs.readFileSync(contentBundlePath, 'utf8')
   const hasFallbackReference =
-    contentCode.includes('data-bewly-main-world-fallback') ||
-    contentCode.includes('ensureMainWorldInjected')
+    contentCode.includes('dist/contentScripts/inject.global.js') &&
+    contentCode.includes('bewlyPageWorld')
   assert(
     hasFallbackReference,
     'Safari content bundle should contain script-tag injection reference',

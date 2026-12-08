@@ -5,9 +5,9 @@
 [上游同步与维护手册](./UPSTREAM-MAINTENANCE-cmn_CN.md)，构建细节见
 [SAFARI.md](./SAFARI.md)，仓库约束见 [AGENTS.md](../AGENTS.md)。
 
-核对日期：2026-11-25；上游基线为 `v1.8.5`，`package.json` 为
-`1.8.5` / `safariRevision: 1`。当前同步见
-[v1.8.5 交付记录](./compose/spec/sync-upstream-v1.8.5.md)。
+核对日期：2026-12-08；上游基线为 `v1.8.7`，`package.json` 为
+`1.8.7` / `safariRevision: 1`。当前同步见
+[v1.8.7 交付记录](./compose/spec/sync-upstream-v1.8.7.md)。
 APP 扫码授权 HTTP 412 的历史修复见第 5 节。接手时重新核对 Git、远端 Release 与本机应用状态。
 
 ## 新会话先做什么
@@ -41,7 +41,7 @@ LTS 要求，包管理器固定 `pnpm@10.21.0`；历史记录里出现过的具�
 
 | 适配                                   | 关键源码入口                                                                                                                                                                                                                         | 回归测试                                                                                                                                                         |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Safari-only 构建、manifest、版本与品牌 | `package.json`、`src/manifest.ts`、`scripts/manifest.ts`、`scripts/utils.ts`、`vite.config*.ts`、`tsup.config.ts`、`src/constants/release.ts`                                                                                        | `manifest.spec.ts`、`releaseMetadata.spec.ts`、`about.spec.ts`                                                                                                   |
+| Safari-only 构建、manifest、版本与品牌 | `package.json`、`src/manifest.ts`、`scripts/manifest.ts`、`scripts/utils.ts`、`vite.config*.ts`、`tsdown.config.ts`、`src/constants/release.ts`                                                                                      | `manifest.spec.ts`、`releaseMetadata.spec.ts`、`about.spec.ts`                                                                                                   |
 | isolated 脚本恢复与版本诊断            | `src/constants/contentScript.ts`、`src/contentScripts/pageLoading.ts`、`src/contentScripts/index.ts`、`src/background/contentScriptRecovery.ts`、`src/background/contentScriptRefreshPrompt.ts`                                      | `contentScript.spec.ts`、`contentScriptRecovery.spec.ts`、`messaging.spec.ts`                                                                                    |
 | MAIN-world 注入、握手、幂等与失败状态  | `src/contentScripts/pageWorldInjection.ts`、`src/constants/pageWorld.ts`、`src/inject/index.ts`、`src/inject/pageWorldLifecycle.ts`                                                                                                  | `pageWorld.spec.ts`                                                                                                                                              |
 | 深色评论配色与 Lit 主题同步            | `src/contentScripts/commentThemeTokens.ts`、`src/inject/commentShadowDarkMode.ts`、`src/inject/index.ts`、`src/styles/adaptedStyles/common/comments.scss`                                                                            | `commentThemeTokens.spec.ts`、`commentShadowDarkMode.spec.ts`、`commentStyles.spec.ts`                                                                           |
@@ -62,7 +62,7 @@ LTS 要求，包管理器固定 `pnpm@10.21.0`；历史记录里出现过的具�
 
 - `pnpm build` / `build-safari` 都设置 `SAFARI=true`，仅产出
   `extension-safari/`。上游其他浏览器分支保留以减少合并冲突，不从本仓库构建。
-- Safari 使用 MV3 `background.scripts`，后台由 tsup 输出 IIFE；不要改回
+- Safari 使用 MV3 `background.scripts`，后台由 tsdown 输出 IIFE；不要改回
   Chromium 的 module service worker，或留下后台 ESM import/export。
 - 权限包含 `storage`、`alarms`、`cookies`、`scripting` 和
   `declarativeNetRequestWithHostAccess`；host permissions 限定 Bilibili / hdslb。
@@ -73,15 +73,15 @@ LTS 要求，包管理器固定 `pnpm@10.21.0`；历史记录里出现过的具�
   标签页多一套存储监听与后台请求）；iframe drawer 与沉浸式 iframe 另做 Safari 验收。
 - content scripts 顺序是 `pageLoading.js` → `index.global.js`，在
   `document_start` 执行；MAIN-world bundle 通过可访问资源单独加载。
-- 当前 Vite shared config 与 tsup 都定义了 `process.env.SAFARI`；新增构建
+- 当前 Vite shared config 与 tsdown 都定义了 `process.env.SAFARI`；新增构建
   入口要确认继承对应 define，不能在页面世界导入 Node 侧 `scripts/utils.ts`。
 - `flvPlayer.js` 由直播预览动态导入，单独输出自包含 ESM；后台与
   `pageLoading.js` 输出 IIFE。两个任务均设 `clean: false`，由 `clear-safari`
   统一清理。validator 校验 FLV 命名导出、自包含依赖与 web-accessible resources。
-- 内容样式随 isolated 脚本内联，恢复流程直接重新注入脚本。独立设置页在
+- 内容样式随 UI 分块加载，恢复流程重新注入经典引导脚本。独立设置页在
   `dist/options/` 打包，由工具栏和站内入口打开。Safari packager 会拒绝
   `options_ui.open_in_tab`，Safari manifest 仅声明页面路径。设置维持本地存储。
-- 后台依赖可能间接引入 Vue；tsup 的 Vue 编译期 feature flags 也需保留。
+- 后台依赖可能间接引入 Vue；tsdown 的 Vue 编译期 feature flags 也需保留。
   仅给 Vite 配置 flag 不覆盖后台 bundle，需检查最终产物没有未替换的常量。
 - 第三方依赖许可由 `scripts/thirdPartyLicenses.ts` 在 content/inject/background
   三处分别生成 `assets/third-party-licenses.*.json`；`assets/*` 已在
@@ -101,7 +101,7 @@ About、版本提醒、更新检查统一使用 `src/constants/release.ts` 中�
 缺失时等待 100ms 再检查；旧版提示刷新，避免在同页叠加新旧实例。
 
 Safari 恢复只用 `{ target: { tabId }, files: [...] }`，依次注入
-`pageLoading.js` 和内联样式的 isolated 主脚本。不传 `frameIds`、`world`、
+`pageLoading.js` 和加载 UI 模块的 isolated 引导脚本。不传 `frameIds`、`world`、
 `injectImmediately`。注意 PING 的 `tabs.sendMessage` 第三个参数中的
 `frameId: 0` 属于另一 API，不能因裁剪 scripting 参数而一起误删。
 
@@ -260,10 +260,7 @@ CSS 隐藏。先确认候选 bundle 是预期版本，再顺着设置 → portal
 
 ### 8. UI 样式快照与 Xcode 三方资源
 
-`vite.config.content.ts` 将生成 CSS 内嵌到 isolated JS 的
-`__BEWLYCAT_BUNDLED_STYLE_TEXT__` 和 `__BEWLYCAT_HOST_STYLE_TEXT__`，分别注入
-BewlyCat ShadowRoot 与宿主文档。`src/styles/adaptedStyles/index.ts` 按页面载入
-适配样式。排查无样式时先检查隔离脚本入口、宿主和生成资源。
+`vite.config.ui.ts` 将内容脚本与设置页打包为共享模块。`index.global.js` 从扩展 URL 加载 `contentScripts/main.js`；manifest 允许加载该入口及 `dist/chunks/*.js`。宿主样式和 Shadow DOM 样式由 `scripts/uiBundlePlugins.ts` 分开输出。检查 MAIN-world 注入时应在主模块中核对页面脚本的资源路径，常量可能位于共享分块中。
 
 Xcode packager 用 `--copy-resources`，所以 `pnpm build` 只更新第一份：
 
@@ -387,7 +384,7 @@ BewlyCat DerivedData 与本次临时校验目录/日志已清理，保留已安�
 
 Issue #1 与已关闭、未合并的 PR #2 指出自定义首页滚动桥竞争：文档驱动时
 丢弃内部视口的新滚动，150ms 定时器再写入旧位置，引发滚轮卡顿和回拉。
-当前 v1.8.2 基线仍有此逻辑。修复入口为 `src/contentScripts/features/scrollBridge.ts`，
+v1.8.6 起上游改用原生滚动，旧滚动桥及其专用测试已随之移除。以下为历史修复。修复入口为 `src/contentScripts/features/scrollBridge.ts`，
 唯一调用处为 `App.vue` 的自定义首页视口监听。
 
 本地修复参考 PR #2 的原生输入优先与定时器仅释放控制权，同时修复 PR 遗留的

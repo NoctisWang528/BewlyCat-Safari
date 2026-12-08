@@ -29,7 +29,6 @@ const sharedConfig: UserConfig = {
   dts: false,
   logLevel: 'warn',
   format: ['esm'],
-  fixedExtension: false,
   hash: false,
   target: 'esnext',
   // auto-imports.d.ts 会在每次 Vite 构建时重写，类型声明不影响后台脚本产物。
@@ -59,6 +58,7 @@ const sharedConfig: UserConfig = {
   platform: 'browser',
   minify: isDev ? false : { compress: true, mangle: false },
   outputOptions: {
+    entryFileNames: '[name].js',
     codeSplitting: false,
   },
 }

@@ -24,7 +24,7 @@ conflicts, but they are never built, tested, or released from this repository.
 3. [Safari 构建与维护说明](docs/SAFARI.md) 与
    [发布清单](docs/RELEASE.md)。
 4. `docs/compose/spec/` 中与当前任务有关的最近交付记录；
-   [v1.8.5 记录](docs/compose/spec/sync-upstream-v1.8.5.md) 是本文更新时的最近基线。
+   [v1.8.7 记录](docs/compose/spec/sync-upstream-v1.8.7.md) 是本文更新时的最近基线。
 
 接手时重新检查 Git 状态、版本和工具链，不将文档中的历史版本或测试数量当作
 当前事实。代码与测试是当前行为的依据；用户在 Safari 验收通过后才进入发布阶段。
@@ -36,8 +36,8 @@ conflicts, but they are never built, tested, or released from this repository.
 - Use the repository-pinned package manager, `pnpm@10.21.0`.
 - Install dependencies with `pnpm install --frozen-lockfile`.
 - Do not switch package managers or rewrite `pnpm-lock.yaml` incidentally.
-- The codebase uses Vue 3, TypeScript, Vite, tsup, Pinia, UnoCSS, SCSS,
-  `webextension-polyfill`, Vitest, and ESLint.
+- The codebase uses Vue 3, TypeScript, Vite, tsdown, Pinia, UnoCSS, SCSS,
+  `webextension-polyfill`, Vitest, and Oxc.
 
 Useful commands, run from the repository root:
 
@@ -79,15 +79,9 @@ Chromium paths exist only in upstream source and are not invoked here.
 
 `scripts/utils.ts` exposes `isFirefox` and `isSafari`. Platform output selection
 is repeated in `scripts/prepare.ts`, `scripts/manifest.ts`, `vite.config.ts`,
-`vite.config.content.ts`, `vite.config.inject.ts`, and `tsup.config.ts`.
+`vite.config.ui.ts`, `vite.config.inject.ts`, and `tsdown.config.ts`.
 
-The build has five relevant stages:
-
-1. `scripts/prepare.ts` copies `assets/` and generates `manifest.json`.
-2. `vite.config.content.ts` builds the isolated content script and CSS.
-3. `vite.config.inject.ts` builds the script that runs in the page's main world.
-4. `vite.config.options.ts` builds the standalone settings page.
-5. `tsup.config.ts` builds the background, page-loading script, and FLV player.
+The build prepares the manifest and assets, bundles the isolated content script and standalone settings page together with `vite.config.ui.ts`, builds the background, page-loading and FLV modules with `tsdown.config.ts`, and builds the MAIN-world script with `vite.config.inject.ts`. The classic content-script entry loads `contentScripts/main.js` and its shared chunks.
 
 `src/manifest.ts` is the source of truth for all generated manifests.
 
@@ -150,8 +144,8 @@ Review these hotspots when making Safari changes:
 
 Prefer capability checks or a centralized Safari build flag over user-agent
 sniffing. If runtime source code needs a compile-time Safari branch, add the
-define explicitly to the relevant Vite/tsup configuration. The current shared
-Vite config and tsup config define `process.env.SAFARI`; `isSafari` itself exists
+define explicitly to the relevant Vite/tsdown configuration. The current shared
+Vite config and tsdown config define `process.env.SAFARI`; `isSafari` itself exists
 only in Node-side build configuration.
 
 Do not silently remove functionality to make conversion pass. If Safari cannot

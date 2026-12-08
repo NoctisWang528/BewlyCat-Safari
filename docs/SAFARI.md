@@ -308,13 +308,13 @@ Storage quota errors are normalized to `ERR_STORAGE_QUOTA`.
 
 ## Troubleshooting
 
-| Symptom                                      | Cause                                                   | Fix                                                                                  |
-| -------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `xcrun: error: unable to find utility`       | Xcode not installed or developer directory not selected | Install Xcode Beta, ensure `/Applications/Xcode-beta.app` exists                     |
-| Converter reports unsupported manifest keys  | Safari doesn't support some manifest fields             | Update `src/manifest.ts` to conditionally exclude fields for Safari                  |
-| Extension installs but doesn't work on sites | Site permissions not granted                            | Enable extension in Safari Settings and grant Bilibili domain access                 |
-| Background script errors on startup          | ESM syntax in IIFE bundle                               | Run `pnpm validate-safari` to check; ensure `tsup.config.ts` outputs IIFE for Safari |
-| Token refresh fails after idle               | `setInterval` lost in non-persistent page               | Uses `alarms`; check `appAuthScheduler.ts`                                           |
+| Symptom                                      | Cause                                                   | Fix                                                                                    |
+| -------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `xcrun: error: unable to find utility`       | Xcode not installed or developer directory not selected | Install Xcode Beta, ensure `/Applications/Xcode-beta.app` exists                       |
+| Converter reports unsupported manifest keys  | Safari doesn't support some manifest fields             | Update `src/manifest.ts` to conditionally exclude fields for Safari                    |
+| Extension installs but doesn't work on sites | Site permissions not granted                            | Enable extension in Safari Settings and grant Bilibili domain access                   |
+| Background script errors on startup          | ESM syntax in IIFE bundle                               | Run `pnpm validate-safari` to check; ensure `tsdown.config.ts` outputs IIFE for Safari |
+| Token refresh fails after idle               | `setInterval` lost in non-persistent page               | Uses `alarms`; check `appAuthScheduler.ts`                                             |
 
 ## Upstream Sync
 
