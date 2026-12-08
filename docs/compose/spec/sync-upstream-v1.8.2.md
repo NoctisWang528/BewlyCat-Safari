@@ -56,14 +56,14 @@ Safari 的 `hasOwnProperty` 键归属判断。另发现基线 `background/index.
 
 ### 版本号
 
-| 位置 | 值 |
-| --- | --- |
-| 候选 / 发布 tag | `v1.8.2-safari.1` |
-| `package.json#version` | `1.8.2` |
-| `package.json#safariRevision` | `1` |
-| 生成 manifest `version` | `1.8.2.1` |
-| Xcode `MARKETING_VERSION` | `1.8.2` |
-| Xcode `CURRENT_PROJECT_VERSION` | `1` |
+| 位置                            | 值                |
+| ------------------------------- | ----------------- |
+| 候选 / 发布 tag                 | `v1.8.2-safari.1` |
+| `package.json#version`          | `1.8.2`           |
+| `package.json#safariRevision`   | `1`               |
+| 生成 manifest `version`         | `1.8.2.1`         |
+| Xcode `MARKETING_VERSION`       | `1.8.2`           |
+| Xcode `CURRENT_PROJECT_VERSION` | `1`               |
 
 ### Safari 适配重点
 

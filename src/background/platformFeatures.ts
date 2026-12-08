@@ -8,8 +8,7 @@ export function setupOptionalBackgroundFeatures(
   isSafariBuild: boolean,
   setups: OptionalBackgroundFeatureSetups,
 ) {
-  if (isSafariBuild)
-    return
+  if (isSafariBuild) return
 
   setups.setupSettingsCloudSync()
   setups.setupLoginStateWatcher()

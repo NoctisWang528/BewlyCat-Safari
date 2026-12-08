@@ -12,12 +12,12 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'itemClick', item: { name: string, url: string, unreadCount: number, icon: string }): void
+  (e: 'itemClick', item: { name: string; url: string; unreadCount: number; icon: string }): void
 }>()
 
 const { t } = useI18n()
 const counts = computed(() => getNotificationCounts(props.unReadMessage, props.unReadDm))
-const list = computed((): { name: string, url: string, unreadCount: number, icon: string }[] => [
+const list = computed((): { name: string; url: string; unreadCount: number; icon: string }[] => [
   {
     name: t('topbar.noti_dropdown.replys'),
     url: 'https://message.bilibili.com/#/reply',
@@ -50,7 +50,10 @@ const list = computed((): { name: string, url: string, unreadCount: number, icon
   },
 ])
 
-function handleClick(event: MouseEvent, item: { name: string, url: string, unreadCount: number, icon: string }) {
+function handleClick(
+  event: MouseEvent,
+  item: { name: string; url: string; unreadCount: number; icon: string },
+) {
   emit('itemClick', item)
 }
 </script>
@@ -58,8 +61,8 @@ function handleClick(event: MouseEvent, item: { name: string, url: string, unrea
 <template>
   <div
     bg="$bew-elevated"
-    shadow="$bew-shadow-3"
-    border="1 $bew-popover-border-color"
+    shadow="[var(--bew-shadow-edge-glow-1),var(--bew-shadow-3)]"
+    border="1 $bew-border-color"
     flex="~ col"
     class="notifications-pop bew-popover bew-popover-inset"
     data-key="notifications"

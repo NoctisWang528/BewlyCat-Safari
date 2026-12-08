@@ -42,7 +42,7 @@ describe('buildAppClientHeaderRules', () => {
         resourceTypes: ['xmlhttprequest'],
         tabIds: [-1],
       })
-      expect(rule.action.requestHeaders?.map(header => header.header)).toEqual([
+      expect(rule.action.requestHeaders?.map((header) => header.header)).toEqual([
         'user-agent',
         'referer',
         'origin',
@@ -57,15 +57,21 @@ describe('buildAppClientHeaderRules', () => {
   it('omits unsupported tabIds and client hint headers in Safari builds', () => {
     const rules = buildAppClientHeaderRules(true)
 
-    expect(rules.map(rule => rule.id).sort()).toEqual([1002, 1003, 1004, 1005])
+    expect(rules.map((rule) => rule.id).sort()).toEqual([1002, 1003, 1004, 1005])
     for (const rule of rules) {
       expect(rule.condition).not.toHaveProperty('tabIds')
       expect(typeof rule.condition.regexFilter).toBe('string')
       expect(rule.condition.regexFilter).not.toContain('|')
-      expect(rule.condition?.regexFilter).toMatch(/^\^https:\/\/(?:passport|app)\\\.bilibili\\\.com\//)
+      expect(rule.condition?.regexFilter).toMatch(
+        /^\^https:\/\/(?:passport|app)\\\.bilibili\\\.com\//,
+      )
       expect(rule.condition?.resourceTypes).toEqual(['xmlhttprequest'])
       expect(rule.action.requestHeaders).toEqual([
-        { header: 'user-agent', operation: 'set', value: expect.stringContaining(rule.id === 1003 ? 'BiliDroid/2.0.1' : 'Dart/3.6') },
+        {
+          header: 'user-agent',
+          operation: 'set',
+          value: expect.stringContaining(rule.id === 1003 ? 'BiliDroid/2.0.1' : 'Dart/3.6'),
+        },
         { header: 'referer', operation: 'set', value: 'https://www.bilibili.com' },
         rule.id === 1002 || rule.id === 1005
           ? { header: 'origin', operation: 'set', value: 'https://www.bilibili.com' }
@@ -85,10 +91,11 @@ describe('buildAppClientHeaderRules', () => {
   for (const isSafariBuild of [true, false]) {
     describe(isSafariBuild ? 'Safari endpoint scope' : 'Chromium endpoint scope', () => {
       const rules = buildAppClientHeaderRules(isSafariBuild)
-      const matchingRules = (url: string) => rules.filter(rule => new RegExp(rule.condition.regexFilter!).test(url))
+      const matchingRules = (url: string) =>
+        rules.filter((rule) => new RegExp(rule.condition.regexFilter!).test(url))
 
       it.each(endpointCases)('matches %s only with rule %i', (url, id) => {
-        expect(matchingRules(url).map(rule => rule.id)).toEqual([id])
+        expect(matchingRules(url).map((rule) => rule.id)).toEqual([id])
         expect(isAppClientRequestUrl(url)).toBe(true)
       })
 

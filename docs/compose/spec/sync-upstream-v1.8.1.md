@@ -52,14 +52,14 @@ Safari 不支持 `tabIds`，因此 APP DNR 依靠精确主机/路径范围限定
 
 ### 版本号
 
-| 位置 | 值 |
-| --- | --- |
-| 候选 / 发布 tag | `v1.8.1-safari.1` |
-| `package.json#version` | `1.8.1` |
-| `package.json#safariRevision` | `1` |
-| 生成 manifest `version` | `1.8.1.1` |
-| Xcode `MARKETING_VERSION` | `1.8.1` |
-| Xcode `CURRENT_PROJECT_VERSION` | `1` |
+| 位置                            | 值                |
+| ------------------------------- | ----------------- |
+| 候选 / 发布 tag                 | `v1.8.1-safari.1` |
+| `package.json#version`          | `1.8.1`           |
+| `package.json#safariRevision`   | `1`               |
+| 生成 manifest `version`         | `1.8.1.1`         |
+| Xcode `MARKETING_VERSION`       | `1.8.1`           |
+| Xcode `CURRENT_PROJECT_VERSION` | `1`               |
 
 ### Safari 适配重点
 

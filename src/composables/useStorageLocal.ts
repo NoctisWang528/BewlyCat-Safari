@@ -1,8 +1,16 @@
 // 安装 Safari storage 写串行/重试守卫（幂等）
 import '~/utils/storageWriteQueue'
-
 import type { MaybeRef, Ref, WatchOptions } from 'vue'
-import { getCurrentScope, isProxy, onScopeDispose, ref, shallowRef, toRaw, toValue, watch } from 'vue'
+import {
+  getCurrentScope,
+  isProxy,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  toRaw,
+  toValue,
+  watch,
+} from 'vue'
 import browser from 'webextension-polyfill'
 
 type Awaitable<T> = T | Promise<T>
@@ -51,91 +59,79 @@ export function normalizeStorageError(error: unknown): Error {
 
 const storageSerializers: Record<SerializerType, StorageSerializer<any>> = {
   boolean: {
-    read: raw => raw === 'true',
-    write: value => String(value),
+    read: (raw) => raw === 'true',
+    write: (value) => String(value),
   },
   object: {
-    read: raw => JSON.parse(raw),
-    write: value => JSON.stringify(value),
+    read: (raw) => JSON.parse(raw),
+    write: (value) => JSON.stringify(value),
   },
   number: {
-    read: raw => Number.parseFloat(raw),
-    write: value => String(value),
+    read: (raw) => Number.parseFloat(raw),
+    write: (value) => String(value),
   },
   any: {
-    read: raw => raw,
-    write: value => String(value),
+    read: (raw) => raw,
+    write: (value) => String(value),
   },
   string: {
-    read: raw => raw,
-    write: value => String(value),
+    read: (raw) => raw,
+    write: (value) => String(value),
   },
   map: {
-    read: raw => new Map(JSON.parse(raw)),
-    write: value => JSON.stringify(Array.from(value.entries())),
+    read: (raw) => new Map(JSON.parse(raw)),
+    write: (value) => JSON.stringify(Array.from(value.entries())),
   },
   set: {
-    read: raw => new Set(JSON.parse(raw)),
-    write: value => JSON.stringify(Array.from(value)),
+    read: (raw) => new Set(JSON.parse(raw)),
+    write: (value) => JSON.stringify(Array.from(value)),
   },
   date: {
-    read: raw => new Date(raw),
-    write: value => value.toISOString(),
+    read: (raw) => new Date(raw),
+    write: (value) => value.toISOString(),
   },
 }
 
 function guessSerializerType(value: unknown): SerializerType {
-  if (value == null)
-    return 'any'
+  if (value == null) return 'any'
 
-  if (value instanceof Set)
-    return 'set'
+  if (value instanceof Set) return 'set'
 
-  if (value instanceof Map)
-    return 'map'
+  if (value instanceof Map) return 'map'
 
-  if (value instanceof Date)
-    return 'date'
+  if (value instanceof Date) return 'date'
 
-  if (typeof value === 'boolean')
-    return 'boolean'
+  if (typeof value === 'boolean') return 'boolean'
 
-  if (typeof value === 'string')
-    return 'string'
+  if (typeof value === 'string') return 'string'
 
-  if (typeof value === 'object')
-    return 'object'
+  if (typeof value === 'object') return 'object'
 
-  if (!Number.isNaN(value))
-    return 'number'
+  if (!Number.isNaN(value)) return 'number'
 
   return 'any'
 }
 
 function tryOnScopeDispose(fn: () => void) {
-  if (getCurrentScope())
-    onScopeDispose(fn)
+  if (getCurrentScope()) onScopeDispose(fn)
 }
 
 function cloneValue<T>(value: T): T {
-  if (typeof value !== 'object' || value == null)
-    return value
+  if (typeof value !== 'object' || value == null) return value
 
   const normalizedValue = isProxy(value) ? toRaw(value) : value
 
   if (typeof structuredClone === 'function') {
     try {
       return structuredClone(normalizedValue)
-    }
-    catch {
+    } catch {
       // Fall through to JSON cloning for reactive proxies and other non-cloneable values.
     }
   }
 
   try {
     return JSON.parse(JSON.stringify(normalizedValue)) as T
-  }
-  catch {
+  } catch {
     return normalizedValue
   }
 }
@@ -148,19 +144,23 @@ function createInitialValue<T>(value: MaybeRef<T>): T {
   return cloneValue(toValue(value))
 }
 
-async function deserializeStoredValue<T>(rawValue: unknown, serializer: StorageSerializer<T>): Promise<T> {
-  if (typeof rawValue === 'string')
-    return await serializer.read(rawValue)
+async function deserializeStoredValue<T>(
+  rawValue: unknown,
+  serializer: StorageSerializer<T>,
+): Promise<T> {
+  if (typeof rawValue === 'string') return await serializer.read(rawValue)
 
   return rawValue as T
 }
 
-function mergeStoredValue<T>(storedValue: T, defaults: T, mergeDefaults: UseStorageLocalOptions<T>['mergeDefaults']): T {
-  if (!mergeDefaults)
-    return storedValue
+function mergeStoredValue<T>(
+  storedValue: T,
+  defaults: T,
+  mergeDefaults: UseStorageLocalOptions<T>['mergeDefaults'],
+): T {
+  if (!mergeDefaults) return storedValue
 
-  if (typeof mergeDefaults === 'function')
-    return mergeDefaults(storedValue, defaults)
+  if (typeof mergeDefaults === 'function') return mergeDefaults(storedValue, defaults)
 
   if (isObjectLike(storedValue) && isObjectLike(defaults))
     return { ...defaults, ...storedValue } as T
@@ -172,7 +172,10 @@ function createStorageRef<T>(value: T, useShallow: boolean): StorageRef<T> {
   return (useShallow ? shallowRef(value) : ref(value)) as StorageRef<T>
 }
 
-function runWithFilter(eventFilter: StorageEventFilter | undefined, invoke: () => void | Promise<void>) {
+function runWithFilter(
+  eventFilter: StorageEventFilter | undefined,
+  invoke: () => void | Promise<void>,
+) {
   if (eventFilter) {
     void eventFilter(invoke)
     return
@@ -195,8 +198,7 @@ class WriteQueue {
         try {
           await task()
           resolve()
-        }
-        catch (e) {
+        } catch (e) {
           reject(e)
         }
       })
@@ -205,8 +207,7 @@ class WriteQueue {
   }
 
   private async flush() {
-    if (this.running)
-      return
+    if (this.running) return
     this.running = true
     while (this.queue.length > 0) {
       const task = this.queue.shift()!
@@ -218,7 +219,11 @@ class WriteQueue {
 
 const globalWriteQueue = new WriteQueue()
 
-export function useStorageLocal<T>(key: string, initialValue: MaybeRef<T>, options?: UseStorageLocalOptions<T>): StorageRefExtra<T> {
+export function useStorageLocal<T>(
+  key: string,
+  initialValue: MaybeRef<T>,
+  options?: UseStorageLocalOptions<T>,
+): StorageRefExtra<T> {
   const {
     flush = 'pre',
     deep = true,
@@ -235,7 +240,8 @@ export function useStorageLocal<T>(key: string, initialValue: MaybeRef<T>, optio
   } = options ?? {}
 
   const initial = createInitialValue(initialValue)
-  const serializer = (customSerializer ?? storageSerializers[guessSerializerType(initial)]) as StorageSerializer<T>
+  const serializer = (customSerializer ??
+    storageSerializers[guessSerializerType(initial)]) as StorageSerializer<T>
   const data = createStorageRef(createInitialValue(initialValue), shallow)
 
   let ready = false
@@ -250,15 +256,15 @@ export function useStorageLocal<T>(key: string, initialValue: MaybeRef<T>, optio
 
   const enqueuePendingOwnStorageChange = (value: unknown) => {
     pendingOwnStorageChanges.push(normalizePendingStorageValue(value))
-    if (pendingOwnStorageChanges.length > 20)
-      pendingOwnStorageChanges.shift()
+    if (pendingOwnStorageChanges.length > 20) pendingOwnStorageChanges.shift()
   }
 
   const consumePendingOwnStorageChange = (value: unknown) => {
     const normalizedValue = normalizePendingStorageValue(value)
-    const index = pendingOwnStorageChanges.findIndex(pendingValue => Object.is(pendingValue, normalizedValue))
-    if (index === -1)
-      return false
+    const index = pendingOwnStorageChanges.findIndex((pendingValue) =>
+      Object.is(pendingValue, normalizedValue),
+    )
+    if (index === -1) return false
 
     pendingOwnStorageChanges.splice(index, 1)
     return true
@@ -267,8 +273,7 @@ export function useStorageLocal<T>(key: string, initialValue: MaybeRef<T>, optio
   const stopDirtyWatch = watch(
     data,
     () => {
-      if (!ready)
-        dirtyBeforeReady = true
+      if (!ready) dirtyBeforeReady = true
     },
     { deep, flush: 'sync' },
   )
@@ -278,10 +283,11 @@ export function useStorageLocal<T>(key: string, initialValue: MaybeRef<T>, optio
    * Creates a stable snapshot of the value before enqueuing.
    * Only updates memory ref on success.
    */
-  const persistValue = async (valueToPersist: T | null | undefined, updateMemory: boolean): Promise<void> => {
-    const serializedValue = valueToPersist == null
-      ? null
-      : await serializer.write(valueToPersist)
+  const persistValue = async (
+    valueToPersist: T | null | undefined,
+    updateMemory: boolean,
+  ): Promise<void> => {
+    const serializedValue = valueToPersist == null ? null : await serializer.write(valueToPersist)
 
     enqueuePendingOwnStorageChange(serializedValue ?? null)
 
@@ -289,35 +295,30 @@ export function useStorageLocal<T>(key: string, initialValue: MaybeRef<T>, optio
       try {
         if (valueToPersist == null) {
           await browser.storage.local.remove(key)
-        }
-        else {
+        } else {
           await browser.storage.local.set({ [key]: serializedValue })
         }
-      }
-      catch (error) {
+      } catch (error) {
         consumePendingOwnStorageChange(serializedValue ?? null)
         throw normalizeStorageError(error)
       }
     })
 
     // Only update memory ref after successful write
-    if (updateMemory)
-      updateMemoryWithoutPersisting(valueToPersist as T)
+    if (updateMemory) updateMemoryWithoutPersisting(valueToPersist as T)
   }
 
   function createSyncWatcher() {
     return watch(
       data,
       () => {
-        if (!ready)
-          return
+        if (!ready) return
 
         const snapshot = cloneValue(data.value)
         runWithFilter(eventFilter, async () => {
           try {
             await persistValue(snapshot, false)
-          }
-          catch (error) {
+          } catch (error) {
             onError(error)
           }
         })
@@ -331,13 +332,11 @@ export function useStorageLocal<T>(key: string, initialValue: MaybeRef<T>, optio
     activeWatcher?.()
     activeWatcher = null
     data.value = value
-    if (shouldRestartWatcher)
-      activeWatcher = createSyncWatcher()
+    if (shouldRestartWatcher) activeWatcher = createSyncWatcher()
   }
 
   const startSync = () => {
-    if (syncStarted)
-      return
+    if (syncStarted) return
 
     syncStarted = true
     activeWatcher = createSyncWatcher()
@@ -348,25 +347,28 @@ export function useStorageLocal<T>(key: string, initialValue: MaybeRef<T>, optio
     })
 
     if (listenToStorageChanges) {
-      const onChanged = async (changes: Record<string, browser.Storage.StorageChange>, areaName: string) => {
-        if (areaName !== 'local' || !(key in changes))
-          return
+      const onChanged = async (
+        changes: Record<string, browser.Storage.StorageChange>,
+        areaName: string,
+      ) => {
+        if (areaName !== 'local' || !(key in changes)) return
 
         const change = changes[key]
 
         try {
-          if (consumePendingOwnStorageChange(change.newValue))
-            return
+          if (consumePendingOwnStorageChange(change.newValue)) return
 
           if (change.newValue == null) {
             updateMemoryWithoutPersisting(createInitialValue(initialValue) as T)
-          }
-          else {
+          } else {
             const storedValue = await deserializeStoredValue(change.newValue, serializer)
-            updateMemoryWithoutPersisting(cloneValue(mergeStoredValue(storedValue, createInitialValue(initialValue), mergeDefaults)))
+            updateMemoryWithoutPersisting(
+              cloneValue(
+                mergeStoredValue(storedValue, createInitialValue(initialValue), mergeDefaults),
+              ),
+            )
           }
-        }
-        catch (error) {
+        } catch (error) {
           onError(error)
         }
       }
@@ -388,18 +390,16 @@ export function useStorageLocal<T>(key: string, initialValue: MaybeRef<T>, optio
       hasStoredValue = rawStoredValue != null
 
       if (rawStoredValue == null) {
-        if (!dirtyBeforeReady)
-          data.value = createInitialValue(initialValue) as T
-      }
-      else {
+        if (!dirtyBeforeReady) data.value = createInitialValue(initialValue) as T
+      } else {
         const storedValue = await deserializeStoredValue(rawStoredValue, serializer)
-        data.value = cloneValue(mergeStoredValue(storedValue, createInitialValue(initialValue), mergeDefaults))
+        data.value = cloneValue(
+          mergeStoredValue(storedValue, createInitialValue(initialValue), mergeDefaults),
+        )
       }
-    }
-    catch (error) {
+    } catch (error) {
       onError(error)
-    }
-    finally {
+    } finally {
       ready = true
       stopDirtyWatch()
     }
@@ -407,8 +407,7 @@ export function useStorageLocal<T>(key: string, initialValue: MaybeRef<T>, optio
     try {
       if (!hasStoredValue && (dirtyBeforeReady || writeDefaults) && data.value != null)
         await persistValue(data.value, false)
-    }
-    catch (error) {
+    } catch (error) {
       onError(error)
     }
 
@@ -418,8 +417,7 @@ export function useStorageLocal<T>(key: string, initialValue: MaybeRef<T>, optio
   })()
 
   async function setAndPersist(value: T): Promise<void> {
-    if (!ready)
-      await readyPromise
+    if (!ready) await readyPromise
 
     // Create a stable snapshot before enqueuing
     const snapshot = cloneValue(value)

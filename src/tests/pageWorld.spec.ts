@@ -34,7 +34,7 @@ describe('page-world lifecycle', () => {
     expect(source).toContain('installPageWorldPingListener(pageWorldState)')
     expect(source).toContain('installCommentShadowDarkMode(window)')
     expect(source).toContain('installPageWatchLaterBridge({')
-    expect(source).toContain('pageWorldState.status = \'ready\'')
+    expect(source).toContain("pageWorldState.status = 'ready'")
     expect(source).toContain('sendPageWorldFailed(error, VERSION)')
     expect(source).toContain('__BEWLYCAT_PAGE_SCRIPT_INITIALIZED__')
     expect(source).toContain('isInBilibiliLiveContext()')
@@ -53,12 +53,15 @@ describe('page-world lifecycle', () => {
 
     notifyExistingPageWorldState(state, target)
 
-    expect(postMessage).toHaveBeenCalledWith({
-      type: BEWLY_PAGE_WORLD_READY,
-      source: BEWLY_PAGE_WORLD_SOURCE,
-      version: 'test-version',
-      reason: 'already-loaded',
-    }, '*')
+    expect(postMessage).toHaveBeenCalledWith(
+      {
+        type: BEWLY_PAGE_WORLD_READY,
+        source: BEWLY_PAGE_WORLD_SOURCE,
+        version: 'test-version',
+        reason: 'already-loaded',
+      },
+      '*',
+    )
     iframe.remove()
   })
 
@@ -88,13 +91,19 @@ describe('page-world lifecycle', () => {
     }
 
     notifyExistingPageWorldState(state, target)
-    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({
-      type: BEWLY_PAGE_WORLD_FAILED,
-      source: BEWLY_PAGE_WORLD_SOURCE,
-    }), '*')
-    expect(postMessage).not.toHaveBeenCalledWith(expect.objectContaining({
-      type: BEWLY_PAGE_WORLD_READY,
-    }), '*')
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: BEWLY_PAGE_WORLD_FAILED,
+        source: BEWLY_PAGE_WORLD_SOURCE,
+      }),
+      '*',
+    )
+    expect(postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: BEWLY_PAGE_WORLD_READY,
+      }),
+      '*',
+    )
     iframe.remove()
   })
 
@@ -109,20 +118,27 @@ describe('page-world lifecycle', () => {
     }
     installPageWorldPingListener(state, target)
 
-    target.dispatchEvent(new MessageEvent('message', {
-      source: target,
-      data: { type: BEWLY_PAGE_WORLD_PING, source: 'untrusted' },
-    }))
+    target.dispatchEvent(
+      new MessageEvent('message', {
+        source: target,
+        data: { type: BEWLY_PAGE_WORLD_PING, source: 'untrusted' },
+      }),
+    )
     expect(postMessage).not.toHaveBeenCalled()
 
-    target.dispatchEvent(new MessageEvent('message', {
-      source: target,
-      data: { type: BEWLY_PAGE_WORLD_PING, source: BEWLY_PAGE_WORLD_SOURCE },
-    }))
-    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({
-      type: BEWLY_PAGE_WORLD_READY,
-      reason: 'ping',
-    }), '*')
+    target.dispatchEvent(
+      new MessageEvent('message', {
+        source: target,
+        data: { type: BEWLY_PAGE_WORLD_PING, source: BEWLY_PAGE_WORLD_SOURCE },
+      }),
+    )
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: BEWLY_PAGE_WORLD_READY,
+        reason: 'ping',
+      }),
+      '*',
+    )
     iframe.remove()
   })
 })
@@ -131,7 +147,7 @@ describe('safari page-world injection', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     document.documentElement.removeAttribute(BEWLY_PAGE_WORLD_FALLBACK_ATTR)
-    document.querySelectorAll('script[data-bewly-page-world]').forEach(node => node.remove())
+    document.querySelectorAll('script[data-bewly-page-world]').forEach((node) => node.remove())
     vi.spyOn(window, 'postMessage').mockImplementation(() => {})
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
@@ -145,13 +161,15 @@ describe('safari page-world injection', () => {
     ensureMainWorldInjected(10)
     expect(document.documentElement.getAttribute(BEWLY_PAGE_WORLD_FALLBACK_ATTR)).toBe('pending')
 
-    window.dispatchEvent(new MessageEvent('message', {
-      source: window,
-      data: {
-        type: BEWLY_PAGE_WORLD_READY,
-        source: BEWLY_PAGE_WORLD_SOURCE,
-      },
-    }))
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: window,
+        data: {
+          type: BEWLY_PAGE_WORLD_READY,
+          source: BEWLY_PAGE_WORLD_SOURCE,
+        },
+      }),
+    )
 
     expect(document.documentElement.getAttribute(BEWLY_PAGE_WORLD_FALLBACK_ATTR)).toBe('loaded')
     vi.advanceTimersByTime(10)
@@ -176,14 +194,16 @@ describe('safari page-world injection', () => {
     vi.advanceTimersByTime(10)
     expect(document.querySelectorAll('script[data-bewly-page-world]')).toHaveLength(1)
 
-    window.dispatchEvent(new MessageEvent('message', {
-      source: window,
-      data: {
-        type: BEWLY_PAGE_WORLD_FAILED,
-        source: BEWLY_PAGE_WORLD_SOURCE,
-        error: 'boom',
-      },
-    }))
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: window,
+        data: {
+          type: BEWLY_PAGE_WORLD_FAILED,
+          source: BEWLY_PAGE_WORLD_SOURCE,
+          error: 'boom',
+        },
+      }),
+    )
     expect(document.documentElement.getAttribute(BEWLY_PAGE_WORLD_FALLBACK_ATTR)).toBe('failed')
   })
 })

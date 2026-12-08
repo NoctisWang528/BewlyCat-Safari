@@ -38,15 +38,15 @@ tag、创建 GitHub Release，并清理 Xcode 临时产物、安装到 `/Applica
 
 ### 版本号
 
-| 位置 | 值 |
-| --- | --- |
-| 发布 tag | `v1.8.0-safari.1` |
-| `package.json#version` | `1.8.0` |
-| `package.json#safariRevision` | `1` |
-| 生成 manifest `version` | `1.8.0.1` |
-| Xcode `MARKETING_VERSION` | `1.8.0` |
-| Xcode `CURRENT_PROJECT_VERSION` | `1` |
-| 版本提醒 / Release 链接 | 显示 `v1.8.0-safari.1`，指向本仓库 Release |
+| 位置                            | 值                                         |
+| ------------------------------- | ------------------------------------------ |
+| 发布 tag                        | `v1.8.0-safari.1`                          |
+| `package.json#version`          | `1.8.0`                                    |
+| `package.json#safariRevision`   | `1`                                        |
+| 生成 manifest `version`         | `1.8.0.1`                                  |
+| Xcode `MARKETING_VERSION`       | `1.8.0`                                    |
+| Xcode `CURRENT_PROJECT_VERSION` | `1`                                        |
+| 版本提醒 / Release 链接         | 显示 `v1.8.0-safari.1`，指向本仓库 Release |
 
 ### Safari 必须保留的适配
 

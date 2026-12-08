@@ -1,4 +1,4 @@
-import 'uno.css'
+// uno.css 已由统一 UI 构建在 src/contentScripts/index.ts 引入并通过 chunks/shadowStyles.js 共享，避免重复导入告警。
 import '~/utils/storageWriteQueue'
 import 'vue-toastification/dist/index.css'
 import '~/styles/variables.scss'
@@ -9,65 +9,47 @@ import '~/styles/segmentLiquidIndicator.scss'
 import '~/styles/segmentControl.scss'
 import '~/styles/fonts.scss'
 import './options.scss'
-
 import { createApp } from 'vue'
 
 import { localSettingsReady, settings, settingsReady } from '~/logic'
 import { setupApp } from '~/logic/common-setup'
-import RESET_BEWLY_CSS from '~/styles/reset.css?raw'
+import { setActiveLocale } from '~/utils/i18n'
 import { setBilibiliCookieSnapshot } from '~/utils/main'
+import { mountShadowStyles } from '~/utils/shadowStyles'
+import { isDownloadsPermissionPromptUrl } from '~/utils/videoScreenshotDownload'
 
-import { ensureLocaleMessages, i18n } from './i18n'
 import Options from './Options.vue'
 import { registerSettingsComponents } from './settingsComponents'
 
+import RESET_BEWLY_CSS from '~/styles/reset.css?raw'
+
 const BILIBILI_URL = 'https://www.bilibili.com/'
-const OPTIONS_SHADOW_CSS_HREF = './assets/shadow.css'
 
 // 扩展页的 document.cookie 读不到 B 站登录态，收藏夹整理等功能依赖这份快照。
 async function syncBilibiliCookies() {
   try {
     const cookies = await browser.cookies.getAll({ url: BILIBILI_URL })
-    setBilibiliCookieSnapshot(new Map(cookies.map(cookie => [cookie.name, cookie.value])))
-  }
-  catch (error) {
+    setBilibiliCookieSnapshot(new Map(cookies.map((cookie) => [cookie.name, cookie.value])))
+  } catch (error) {
     console.error('[BewlyCat] 读取 B 站 Cookie 失败:', error)
   }
 }
 
 function mountOptionsPage() {
-  // 与页面内的设置面板使用相同的 Shadow DOM 样式环境；
-  // 样式通过独立外链加载，避免内联进 JS 或双份注入 document.head。
+  // 与内容脚本共享 Shadow DOM 基础样式（chunks/shadowStyles.js），
+  // 入口与懒加载分块样式按需注册并同步注入 shadowRoot；宿主页面仅通过 ./host.css 加载页面壳与 toast 样式。
   const host = document.createElement('div')
   host.id = 'bewly'
-  host.style.visibility = 'hidden'
 
   const shadowRoot = host.attachShadow({ mode: 'open' })
   const resetStyle = document.createElement('style')
   resetStyle.textContent = RESET_BEWLY_CSS
-
-  const shadowStyleLink = document.createElement('link')
-  shadowStyleLink.rel = 'stylesheet'
-  shadowStyleLink.href = OPTIONS_SHADOW_CSS_HREF
-
-  let revealed = false
-  const revealHost = () => {
-    if (revealed)
-      return
-    revealed = true
-    host.style.visibility = ''
-  }
-  shadowStyleLink.addEventListener('load', revealHost, { once: true })
-  shadowStyleLink.addEventListener('error', revealHost, { once: true })
+  shadowRoot.appendChild(resetStyle)
+  mountShadowStyles(shadowRoot)
 
   const root = document.createElement('div')
-  shadowRoot.append(resetStyle, shadowStyleLink, root)
+  shadowRoot.appendChild(root)
   document.body.appendChild(host)
-
-  if (shadowStyleLink.sheet)
-    revealHost()
-  else
-    window.setTimeout(revealHost, 300)
 
   const app = createApp(Options)
   setupApp(app)
@@ -77,21 +59,26 @@ function mountOptionsPage() {
 
 async function bootstrap() {
   setBilibiliCookieSnapshot(new Map())
-  // Safari 缺少 Cookie 变更事件，切回设置标签页时刷新登录快照。
-  if (browser.cookies.onChanged) {
-    browser.cookies.onChanged.addListener(({ cookie }) => {
-      const normalizedDomain = cookie.domain.trim().toLowerCase().replace(/^\.+/, '')
-      if (normalizedDomain === 'bilibili.com' || normalizedDomain.endsWith('.bilibili.com'))
-        void syncBilibiliCookies()
-    })
-  }
-  else {
-    window.addEventListener('focus', syncBilibiliCookies)
+  const isPermissionPrompt = isDownloadsPermissionPromptUrl()
+  if (!isPermissionPrompt) {
+    // Safari 缺少 Cookie 变更事件，切回设置标签页时刷新登录快照。
+    if (browser.cookies.onChanged) {
+      browser.cookies.onChanged.addListener(({ cookie }) => {
+        const normalizedDomain = cookie.domain.trim().toLowerCase().replace(/^\.+/, '')
+        if (normalizedDomain === 'bilibili.com' || normalizedDomain.endsWith('.bilibili.com'))
+          void syncBilibiliCookies()
+      })
+    } else {
+      window.addEventListener('focus', syncBilibiliCookies)
+    }
   }
 
-  await Promise.all([settingsReady, localSettingsReady, syncBilibiliCookies()])
-  const activeLocale = await ensureLocaleMessages(settings.value.language)
-  i18n.global.locale.value = activeLocale
+  await Promise.all(
+    isPermissionPrompt
+      ? [settingsReady, localSettingsReady]
+      : [settingsReady, localSettingsReady, syncBilibiliCookies()],
+  )
+  await setActiveLocale(settings.value.language)
   mountOptionsPage()
 }
 

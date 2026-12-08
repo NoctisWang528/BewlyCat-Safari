@@ -64,13 +64,15 @@ describe('appAuthScheduler', () => {
 
   it('shares one refresh and returns the refreshed token to concurrent callers', async () => {
     let resolveRefresh!: (value: boolean) => void
-    authMocks.refreshAppAccessToken.mockImplementation(() => new Promise<boolean>((resolve) => {
-      resolveRefresh = (value) => {
-        if (value)
-          authMocks.appAuthTokens.value.accessToken = 'new-token'
-        resolve(value)
-      }
-    }))
+    authMocks.refreshAppAccessToken.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveRefresh = (value) => {
+            if (value) authMocks.appAuthTokens.value.accessToken = 'new-token'
+            resolve(value)
+          }
+        }),
+    )
 
     const { ensureFreshTokensOnDemand } = await import('~/background/appAuthScheduler')
     const first = ensureFreshTokensOnDemand()

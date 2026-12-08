@@ -12,23 +12,20 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   watchLaterEntries: new Map<string, boolean>(),
   ensureWatchLaterState: vi.fn(async () => {}),
-  getWatchLaterAid: vi.fn((target?: { aid?: number | string, bvid?: string }) => {
+  getWatchLaterAid: vi.fn((target?: { aid?: number | string; bvid?: string }) => {
     const key = target?.bvid || String(target?.aid ?? '')
-    if (!mocks.watchLaterEntries.get(key))
-      return undefined
+    if (!mocks.watchLaterEntries.get(key)) return undefined
     const aid = Number(target?.aid || 0)
     return Number.isSafeInteger(aid) && aid > 0 ? aid : undefined
   }),
-  isInWatchLater: vi.fn((target?: { aid?: number | string, bvid?: string }) => {
+  isInWatchLater: vi.fn((target?: { aid?: number | string; bvid?: string }) => {
     const key = target?.bvid || String(target?.aid ?? '')
     return mocks.watchLaterEntries.get(key) ?? false
   }),
-  markWatchLater: vi.fn((target?: { aid?: number | string, bvid?: string }, added?: boolean) => {
+  markWatchLater: vi.fn((target?: { aid?: number | string; bvid?: string }, added?: boolean) => {
     const key = target?.bvid || String(target?.aid ?? '')
-    if (added)
-      mocks.watchLaterEntries.set(key, true)
-    else
-      mocks.watchLaterEntries.delete(key)
+    if (added) mocks.watchLaterEntries.set(key, true)
+    else mocks.watchLaterEntries.delete(key)
   }),
   store: {
     initMomentsData: vi.fn(),
@@ -123,35 +120,40 @@ function mountWithMoments(momentList: any[]): {
   const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
   const app = createApp(MomentsPop)
-  app.component('ALink', defineComponent({
-    inheritAttrs: false,
-    setup(_, { attrs, slots }) {
-      return () => h('a', attrs, slots.default?.())
-    },
-  }))
-  app.use(createI18n({
-    legacy: false,
-    locale: 'en',
-    messages: {
-      en: {
-        common: {
-          added_to_watch_later: 'Added to watch later',
-          add_to_watch_later: 'Add to watch later',
-          view_all: 'View all',
-        },
-        topbar: {
-          moments_dropdown: {
-            live_status: 'Live',
-            tabs: {
-              all: 'All',
-              live: 'Live',
-              videos: 'Videos',
+  app.component(
+    'ALink',
+    defineComponent({
+      inheritAttrs: false,
+      setup(_, { attrs, slots }) {
+        return () => h('a', attrs, slots.default?.())
+      },
+    }),
+  )
+  app.use(
+    createI18n({
+      legacy: false,
+      locale: 'en',
+      messages: {
+        en: {
+          common: {
+            added_to_watch_later: 'Added to watch later',
+            add_to_watch_later: 'Add to watch later',
+            view_all: 'View all',
+          },
+          topbar: {
+            moments_dropdown: {
+              live_status: 'Live',
+              tabs: {
+                all: 'All',
+                live: 'Live',
+                videos: 'Videos',
+              },
             },
           },
         },
       },
-    },
-  }))
+    }),
+  )
   app.mount(root)
 
   return { root, app, errorSpy }
@@ -189,9 +191,12 @@ describe('moments watch-later toggle', () => {
 
     it('stops link bubbling and adds the moment aid', async () => {
       let resolveRequest: (value: unknown) => void = () => {}
-      mocks.saveToWatchLater.mockImplementationOnce(() => new Promise((resolve) => {
-        resolveRequest = resolve
-      }))
+      mocks.saveToWatchLater.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRequest = resolve
+          }),
+      )
       const parentClick = vi.fn()
       root.addEventListener('click', parentClick)
       const toggle = findToggle(root)!
@@ -261,13 +266,15 @@ describe('moments watch-later toggle', () => {
     })
 
     it('does not show watch-later button on article items', () => {
-      const ctx = mountWithMoments([makeVideoMoment({
-        id_str: 'moment-article',
-        itemType: 64,
-        link: 'https://www.bilibili.com/read/cv123',
-        isVideo: false,
-        type: 'article',
-      })])
+      const ctx = mountWithMoments([
+        makeVideoMoment({
+          id_str: 'moment-article',
+          itemType: 64,
+          link: 'https://www.bilibili.com/read/cv123',
+          isVideo: false,
+          type: 'article',
+        }),
+      ])
       root = ctx.root
       app = ctx.app
       errorSpy = ctx.errorSpy
@@ -276,13 +283,15 @@ describe('moments watch-later toggle', () => {
     })
 
     it('does not show watch-later button on live items', () => {
-      const ctx = mountWithMoments([makeVideoMoment({
-        id_str: 'moment-live',
-        itemType: undefined,
-        link: 'https://live.bilibili.com/123',
-        isVideo: false,
-        type: 'live',
-      })])
+      const ctx = mountWithMoments([
+        makeVideoMoment({
+          id_str: 'moment-live',
+          itemType: undefined,
+          link: 'https://live.bilibili.com/123',
+          isVideo: false,
+          type: 'live',
+        }),
+      ])
       root = ctx.root
       app = ctx.app
       errorSpy = ctx.errorSpy
@@ -291,9 +300,7 @@ describe('moments watch-later toggle', () => {
     })
 
     it('hides button when a video moment has no valid rid', () => {
-      const ctx = mountWithMoments([
-        makeVideoMoment({ rid: undefined }),
-      ])
+      const ctx = mountWithMoments([makeVideoMoment({ rid: undefined })])
       root = ctx.root
       app = ctx.app
       errorSpy = ctx.errorSpy

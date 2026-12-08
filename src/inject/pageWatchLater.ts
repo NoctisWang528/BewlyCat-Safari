@@ -22,8 +22,7 @@ function createRequestError(
 ): Error {
   const error = new Error(message)
   ;(error as any).code = code
-  if (isRiskControl)
-    (error as any).isRiskControl = true
+  if (isRiskControl) (error as any).isRiskControl = true
   return error
 }
 
@@ -39,23 +38,25 @@ function serializeError(error: unknown): PageWatchLaterError {
   return {
     name: error.name || 'Error',
     message: error.message,
-    code: typeof (error as any).code === 'string' || typeof (error as any).code === 'number'
-      ? (error as any).code
-      : -1,
+    code:
+      typeof (error as any).code === 'string' || typeof (error as any).code === 'number'
+        ? (error as any).code
+        : -1,
     isRiskControl: (error as any).isRiskControl === true || undefined,
   }
 }
 
 function readCookie(name: string, cookie: string): string {
   const prefix = `${name}=`
-  const entry = cookie.split(';').map(item => item.trim()).find(item => item.startsWith(prefix))
-  if (!entry)
-    return ''
+  const entry = cookie
+    .split(';')
+    .map((item) => item.trim())
+    .find((item) => item.startsWith(prefix))
+  if (!entry) return ''
 
   try {
     return decodeURIComponent(entry.slice(prefix.length))
-  }
-  catch {
+  } catch {
     return entry.slice(prefix.length)
   }
 }
@@ -72,7 +73,7 @@ function buildWatchLaterRequest(
   method: PageWatchLaterRequestData['method'],
   params: PageWatchLaterParams,
   csrf: string,
-): { url: string, init: RequestInit } {
+): { url: string; init: RequestInit } {
   const body = new URLSearchParams()
   body.set('csrf', csrf)
 
@@ -80,10 +81,8 @@ function buildWatchLaterRequest(
     if (!isValidAid(params.aid) && !isValidBvid(params.bvid))
       throw createRequestError('无法识别视频 ID，稍后再看操作失败', 'ERR_INVALID_VIDEO_ID')
 
-    if (isValidAid(params.aid))
-      body.set('aid', String(params.aid))
-    if (isValidBvid(params.bvid))
-      body.set('bvid', params.bvid)
+    if (isValidAid(params.aid)) body.set('aid', String(params.aid))
+    if (isValidBvid(params.bvid)) body.set('bvid', params.bvid)
 
     return {
       url: WATCH_LATER_ADD_URL,
@@ -103,8 +102,7 @@ function buildWatchLaterRequest(
       throw createRequestError('无法识别视频 aid，移出稍后再看失败', 'ERR_INVALID_VIDEO_ID')
 
     const url = new URL(WATCH_LATER_REMOVE_URL)
-    if (isValidAid(params.aid))
-      url.searchParams.set('aid', String(params.aid))
+    if (isValidAid(params.aid)) url.searchParams.set('aid', String(params.aid))
     body.set('viewed', String(params.viewed === true))
 
     return {
@@ -126,16 +124,17 @@ function buildWatchLaterRequest(
 function parseWatchLaterResponse(response: Response, text: string): unknown {
   const contentType = response.headers.get('content-type') || ''
   const trimmedText = text.trim()
-  if (contentType.includes('text/html')
-    || trimmedText.startsWith('<!DOCTYPE')
-    || trimmedText.startsWith('<html')) {
+  if (
+    contentType.includes('text/html') ||
+    trimmedText.startsWith('<!DOCTYPE') ||
+    trimmedText.startsWith('<html')
+  ) {
     throw createRequestError('检测到风控页面，API返回了HTML而不是JSON', -412, true)
   }
 
   try {
     return text ? JSON.parse(text) : null
-  }
-  catch {
+  } catch {
     throw createRequestError('稍后再看 API 返回了无效响应', 'ERR_INVALID_API_RESPONSE')
   }
 }
@@ -149,7 +148,10 @@ export async function executePageWatchLaterRequest(
 
   const csrf = readCookie('bili_jct', (options.cookieSource ?? document).cookie)
   if (!csrf)
-    throw createRequestError('无法获取登录凭证，请确认已登录 Bilibili 并允许 Safari 扩展访问本站点', 'ERR_BILI_CSRF_MISSING')
+    throw createRequestError(
+      '无法获取登录凭证，请确认已登录 Bilibili 并允许 Safari 扩展访问本站点',
+      'ERR_BILI_CSRF_MISSING',
+    )
 
   const { url, init } = buildWatchLaterRequest(data.method, data.params || {}, csrf)
   const fetchImpl = options.fetchImpl ?? window.fetch.bind(window)
@@ -162,34 +164,38 @@ export function installPageWatchLaterBridge(options: PageWatchLaterBridgeOptions
   const target = options.target ?? window
 
   const listener = (event: MessageEvent) => {
-    if (event.source !== target)
-      return
+    if (event.source !== target) return
 
     const { type, source, data } = event.data || {}
-    if (type !== PAGE_WATCH_LATER_REQUEST || source !== BEWLY_PAGE_WORLD_SOURCE)
-      return
+    if (type !== PAGE_WATCH_LATER_REQUEST || source !== BEWLY_PAGE_WORLD_SOURCE) return
 
     const request = data as PageWatchLaterRequestData
     void executePageWatchLaterRequest(request, options)
       .then((response) => {
-        target.postMessage({
-          type: PAGE_WATCH_LATER_RESPONSE,
-          source: BEWLY_PAGE_WORLD_SOURCE,
-          data: {
-            id: request?.id,
-            response,
+        target.postMessage(
+          {
+            type: PAGE_WATCH_LATER_RESPONSE,
+            source: BEWLY_PAGE_WORLD_SOURCE,
+            data: {
+              id: request?.id,
+              response,
+            },
           },
-        }, '*')
+          '*',
+        )
       })
       .catch((error) => {
-        target.postMessage({
-          type: PAGE_WATCH_LATER_RESPONSE,
-          source: BEWLY_PAGE_WORLD_SOURCE,
-          data: {
-            id: request?.id,
-            error: serializeError(error),
+        target.postMessage(
+          {
+            type: PAGE_WATCH_LATER_RESPONSE,
+            source: BEWLY_PAGE_WORLD_SOURCE,
+            data: {
+              id: request?.id,
+              error: serializeError(error),
+            },
           },
-        }, '*')
+          '*',
+        )
       })
   }
 

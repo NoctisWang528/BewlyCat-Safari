@@ -19,8 +19,9 @@ describe('safari release metadata', () => {
 
   it('checks and links to Safari releases instead of upstream browser packages', () => {
     expect(SAFARI_RELEASES_URL).toBe('https://github.com/NoctisWang528/BewlyCat-Safari/releases')
-    expect(SAFARI_LATEST_RELEASE_API_URL)
-      .toBe('https://api.github.com/repos/NoctisWang528/BewlyCat-Safari/releases/latest')
+    expect(SAFARI_LATEST_RELEASE_API_URL).toBe(
+      'https://api.github.com/repos/NoctisWang528/BewlyCat-Safari/releases/latest',
+    )
     expect(SAFARI_BILIBILI_URL).toBe('https://space.bilibili.com/34234421')
   })
 })

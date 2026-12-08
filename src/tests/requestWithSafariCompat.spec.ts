@@ -8,7 +8,9 @@ describe('isDnrCoveredRequest', () => {
   })
 
   it('covers passport.bilibili.com POST', () => {
-    expect(isDnrCoveredRequest('https://passport.bilibili.com/x/passport-login/web/login', 'POST')).toBe(true)
+    expect(
+      isDnrCoveredRequest('https://passport.bilibili.com/x/passport-login/web/login', 'POST'),
+    ).toBe(true)
   })
 
   it('does not cover api.bilibili.com GET', () => {
@@ -16,12 +18,16 @@ describe('isDnrCoveredRequest', () => {
   })
 
   it('does not cover passport.bilibili.com GET', () => {
-    expect(isDnrCoveredRequest('https://passport.bilibili.com/x/passport-login/web/login', 'GET')).toBe(false)
+    expect(
+      isDnrCoveredRequest('https://passport.bilibili.com/x/passport-login/web/login', 'GET'),
+    ).toBe(false)
   })
 
   it('does not cover other Bilibili hosts POST', () => {
     expect(isDnrCoveredRequest('https://www.bilibili.com/x/web-interface/nav', 'POST')).toBe(false)
-    expect(isDnrCoveredRequest('https://space.bilibili.com/x/web-interface/nav', 'POST')).toBe(false)
+    expect(isDnrCoveredRequest('https://space.bilibili.com/x/web-interface/nav', 'POST')).toBe(
+      false,
+    )
   })
 
   it('does not cover malicious similar hostname', () => {
@@ -160,8 +166,8 @@ describe('requestWithSafariCompat', () => {
       url: 'https://api.bilibili.com/x/nav',
       method: 'POST',
       headers: {
-        'origin': 'https://www.bilibili.com',
-        'referer': 'https://www.bilibili.com/',
+        origin: 'https://www.bilibili.com',
+        referer: 'https://www.bilibili.com/',
         'content-type': 'text/plain',
       },
     })

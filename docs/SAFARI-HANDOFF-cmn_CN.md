@@ -39,18 +39,18 @@ LTS 要求，包管理器固定 `pnpm@10.21.0`；历史记录里出现过的具�
 下表路径相对仓库根目录。测试位于 `src/tests/`；可用
 `pnpm test --run src/tests/<文件名>` 定向运行，代码变更仍须满足 AGENTS 的全量要求。
 
-| 适配 | 关键源码入口 | 回归测试 |
-| --- | --- | --- |
-| Safari-only 构建、manifest、版本与品牌 | `package.json`、`src/manifest.ts`、`scripts/manifest.ts`、`scripts/utils.ts`、`vite.config*.ts`、`tsup.config.ts`、`src/constants/release.ts` | `manifest.spec.ts`、`releaseMetadata.spec.ts`、`about.spec.ts` |
-| isolated 脚本恢复与版本诊断 | `src/constants/contentScript.ts`、`src/contentScripts/pageLoading.ts`、`src/contentScripts/index.ts`、`src/background/contentScriptRecovery.ts`、`src/background/contentScriptRefreshPrompt.ts` | `contentScript.spec.ts`、`contentScriptRecovery.spec.ts`、`messaging.spec.ts` |
-| MAIN-world 注入、握手、幂等与失败状态 | `src/contentScripts/pageWorldInjection.ts`、`src/constants/pageWorld.ts`、`src/inject/index.ts`、`src/inject/pageWorldLifecycle.ts` | `pageWorld.spec.ts` |
-| 深色评论配色与 Lit 主题同步 | `src/contentScripts/commentThemeTokens.ts`、`src/inject/commentShadowDarkMode.ts`、`src/inject/index.ts`、`src/styles/adaptedStyles/common/comments.scss` | `commentThemeTokens.spec.ts`、`commentShadowDarkMode.spec.ts`、`commentStyles.spec.ts` |
-| 稍后再看页面请求桥与动态卡片 ID | `src/utils/api.ts`、`src/utils/pageWatchLater.ts`、`src/inject/pageWatchLater.ts`、`src/utils/momentVideoIdentifier.ts`、`src/utils/watchLaterActions.ts`、`src/logic/watchLaterState.ts`、`src/background/watchLaterStateBroker.ts` | `api.spec.ts`、`pageWatchLater.spec.ts`、`momentVideoIdentifier.spec.ts`、`momentsWatchLater.spec.ts`、`watchLaterActions.spec.ts`、`openTabsWatchLater.spec.ts` |
-| 消息响应、断连重试和可取消读取 | `src/utils/messaging.ts`、`src/background/messageListeners/api/index.ts`、`src/background/requestTimeout.ts` | `messaging.spec.ts`、`api.spec.ts` |
-| DNR、APP 鉴权、WBI、匿名搜索和请求缓存 | `assets/rules.json`、`src/background/requestWithSafariCompat.ts`、`src/background/appClient.ts`、`src/background/utils.ts`、`src/background/appAuthScheduler.ts`、`src/background/wbiSign.ts`、`src/background/apiResponseCache.ts` | `requestWithSafariCompat.spec.ts`、`backgroundRequestAssembly.spec.ts`、`authApi.spec.ts`、`appAuthScheduler.spec.ts`、`appClientRules.spec.ts` |
-| local-only 设置、写入守卫与壁纸事务 | `src/background/platformFeatures.ts`、`src/background/settingsStorageCoordinator.ts`、`src/composables/useStorageLocal.ts`、`src/utils/storageWriteQueue.ts`、`src/utils/localWallpaper.ts` | `platformFeatures.spec.ts`、`settingsStorageCoordinator.spec.ts`、`storageWriteQueue.spec.ts`、`localWallpaper.spec.ts` |
-| 动态页经常访问的 UP 主横幅 | `src/contentScripts/views/Moments/Moments.vue`、`src/background/messageListeners/api/moment.ts`、`src/logic/storage.ts`、`src/components/Settings/PluginComponentsAndPages/Moments/Moments.vue` | `momentsUpList.spec.ts` |
-| Xcode 资源快照、签名与分发 | `scripts/package-safari.mjs`、`scripts/sync-safari-xcode-resources.mjs`、`scripts/validate-safari-build.mjs`、`scripts/release-macos.sh` | `validate-safari`、`check-safari-xcode-sync`、严格 codesign、解压复检与人工验收 |
+| 适配                                   | 关键源码入口                                                                                                                                                                                                                         | 回归测试                                                                                                                                                         |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Safari-only 构建、manifest、版本与品牌 | `package.json`、`src/manifest.ts`、`scripts/manifest.ts`、`scripts/utils.ts`、`vite.config*.ts`、`tsup.config.ts`、`src/constants/release.ts`                                                                                        | `manifest.spec.ts`、`releaseMetadata.spec.ts`、`about.spec.ts`                                                                                                   |
+| isolated 脚本恢复与版本诊断            | `src/constants/contentScript.ts`、`src/contentScripts/pageLoading.ts`、`src/contentScripts/index.ts`、`src/background/contentScriptRecovery.ts`、`src/background/contentScriptRefreshPrompt.ts`                                      | `contentScript.spec.ts`、`contentScriptRecovery.spec.ts`、`messaging.spec.ts`                                                                                    |
+| MAIN-world 注入、握手、幂等与失败状态  | `src/contentScripts/pageWorldInjection.ts`、`src/constants/pageWorld.ts`、`src/inject/index.ts`、`src/inject/pageWorldLifecycle.ts`                                                                                                  | `pageWorld.spec.ts`                                                                                                                                              |
+| 深色评论配色与 Lit 主题同步            | `src/contentScripts/commentThemeTokens.ts`、`src/inject/commentShadowDarkMode.ts`、`src/inject/index.ts`、`src/styles/adaptedStyles/common/comments.scss`                                                                            | `commentThemeTokens.spec.ts`、`commentShadowDarkMode.spec.ts`、`commentStyles.spec.ts`                                                                           |
+| 稍后再看页面请求桥与动态卡片 ID        | `src/utils/api.ts`、`src/utils/pageWatchLater.ts`、`src/inject/pageWatchLater.ts`、`src/utils/momentVideoIdentifier.ts`、`src/utils/watchLaterActions.ts`、`src/logic/watchLaterState.ts`、`src/background/watchLaterStateBroker.ts` | `api.spec.ts`、`pageWatchLater.spec.ts`、`momentVideoIdentifier.spec.ts`、`momentsWatchLater.spec.ts`、`watchLaterActions.spec.ts`、`openTabsWatchLater.spec.ts` |
+| 消息响应、断连重试和可取消读取         | `src/utils/messaging.ts`、`src/background/messageListeners/api/index.ts`、`src/background/requestTimeout.ts`                                                                                                                         | `messaging.spec.ts`、`api.spec.ts`                                                                                                                               |
+| DNR、APP 鉴权、WBI、匿名搜索和请求缓存 | `assets/rules.json`、`src/background/requestWithSafariCompat.ts`、`src/background/appClient.ts`、`src/background/utils.ts`、`src/background/appAuthScheduler.ts`、`src/background/wbiSign.ts`、`src/background/apiResponseCache.ts`  | `requestWithSafariCompat.spec.ts`、`backgroundRequestAssembly.spec.ts`、`authApi.spec.ts`、`appAuthScheduler.spec.ts`、`appClientRules.spec.ts`                  |
+| local-only 设置、写入守卫与壁纸事务    | `src/background/platformFeatures.ts`、`src/background/settingsStorageCoordinator.ts`、`src/composables/useStorageLocal.ts`、`src/utils/storageWriteQueue.ts`、`src/utils/localWallpaper.ts`                                          | `platformFeatures.spec.ts`、`settingsStorageCoordinator.spec.ts`、`storageWriteQueue.spec.ts`、`localWallpaper.spec.ts`                                          |
+| 动态页经常访问的 UP 主横幅             | `src/contentScripts/views/Moments/Moments.vue`、`src/background/messageListeners/api/moment.ts`、`src/logic/storage.ts`、`src/components/Settings/PluginComponentsAndPages/Moments/Moments.vue`                                      | `momentsUpList.spec.ts`                                                                                                                                          |
+| Xcode 资源快照、签名与分发             | `scripts/package-safari.mjs`、`scripts/sync-safari-xcode-resources.mjs`、`scripts/validate-safari-build.mjs`、`scripts/release-macos.sh`                                                                                             | `validate-safari`、`check-safari-xcode-sync`、严格 codesign、解压复检与人工验收                                                                                  |
 
 这些测试有些使用 mock 或源码文本断言，并非全部执行真实浏览器行为。
 例如 `manifest.spec.ts` 的版本是受控 mock；当前版本必须另看实际生成的
@@ -310,22 +310,22 @@ bundle ID、Release 版本与签名配置。不能为每个 CSS 修改反复重�
 以下 commit 是本地历史中的定位入口；部分修复被并入版本适配提交，未独立提交。
 保留当前逻辑的理由以以上源码核对为准，不能将历史尝试误当现行方案。
 
-| 提交 / 版本 | 记录的工作或踩坑 | 接手时的启示 |
-| --- | --- | --- |
-| `78da6b28`、`3d1a9932`（初始迁移） | Safari manifest、IIFE 后台、消息响应、alarms、注入握手、原子壁纸写入、Safari-only 构建 | 转换成功只表示结构可打包，生命周期、请求头和资源仍需验证 |
-| `419c4500` → `346c8d32`（v1.6.7 阶段） | 页面稍后再看桥、随后修复动态栏 ID 与 pending/错误恢复；增加 Xcode 资源同步脚本 | 主页可用不等于所有入口可用；检查最终 app 资源快照 |
-| `525159f8`（v1.6.9） | 评论根宿主颜色变量与 Lit 主题校正、会话恢复参数、完整 Safari 版本链接 | 仅注入 CSS 文本、同步 update 内改 DOM 或发送错误主题事件都不足以保证最终颜色 |
-| `a4e43ff1` | 版本提醒作者地址改为维护者 Bilibili 空间 | 合并上游不能恢复上游作者链接 |
-| `9d2b3e75`（v1.7.4） | UP 横幅回归测试、Safari 可选能力隔离 | 缺设置先对齐源码与产物；不要初始化不可用的云同步/Cookie change 功能 |
-| `122cbb37`（v1.7.6） | local-only 协调器、匿名搜索与 Safari bridge 合并 | 旧云同步开关也不能越过能力边界；页面搜索桥不再是现行路径 |
-| `a9531408`、`84afbc6e`（v1.7.8–v1.7.9） | 版本化 ping/构建标识、刷新提示、早期 pageLoading 与单一恢复生命周期 | 完整 manifest 版本与上游版本不同；旧脚本应提示刷新而非重复 mount |
-| `e743b983`（v1.7.10） | 接收打开标签页批量加入稍后再看；保留 querySerializer 与空 query 不附加问号 | 上游请求组装扩展不能覆盖 Safari 认证兼容层 |
-| `0ca3465f`、`aa3d2f70`（v1.8.0） | 上游超时/取消、共享状态及 Safari 验收中的 storage Disk I/O 修复 | 单个存储 ref 队列不能覆盖整个上下文，更不等于跨上下文锁 |
-| `f8957dba`、`b24d7962`、`7d052861`（v1.8.1） | 合并 HD 推荐与固定 APP client；收窄 page-world 钩子并隔离补丁；Safari 会话 DNR 移除 `tabIds`，随后尝试移除 `sec-ch-ua*`，但后者未解决规则拒绝 | 已更正根因：旧 `1002` 的分支正则被 WebKit 拒绝，不能把请求头推测当成已验证结论 |
-| `c6f24500`（v1.8.1 候选修复） | 拆分扫码/刷新 DNR 为无分支规则；听视频独立 ESM，后台/pageLoading 保持 IIFE | 不恢复旧 `1002` 的 alternation；动态 import 的命名导出必须检查实际产物；Safari 手测仍由用户完成 |
-| `98ed387c` 交付记录 | 记录 macOS 同步产生的 `* 2` 副本干扰 knip / Git refs | 先辨认重复文件与来源；不要批量删除名字含空格/数字的正常文件或手改 Git refs |
-| `9d840cd1`、`a0e63ff7`（v1.8.2） | 合并环境光、沉浸式 iframe、推荐模式、动态列数、About 许可与 IndexedDB 缓存；恢复后台 browser info 注册；请求组装保留 body 模板键语义 | 上游新增 undefined 守卫不能改变 Safari 的 form body 字段归属；iframe/画布/IndexedDB 需实机手测 |
-| `236b2b9b`（v1.8.2 发布） | 按发布提交重建，tag `v1.8.2-safari.1` 与 GitHub Release 发布；zip 与安装应用逐文件一致 | 发布构建的 commit 必须与 tag 和 `extension-safari/` 一致；文档提交后重建会改变内嵌构建标识 |
+| 提交 / 版本                                  | 记录的工作或踩坑                                                                                                                              | 接手时的启示                                                                                    |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `78da6b28`、`3d1a9932`（初始迁移）           | Safari manifest、IIFE 后台、消息响应、alarms、注入握手、原子壁纸写入、Safari-only 构建                                                        | 转换成功只表示结构可打包，生命周期、请求头和资源仍需验证                                        |
+| `419c4500` → `346c8d32`（v1.6.7 阶段）       | 页面稍后再看桥、随后修复动态栏 ID 与 pending/错误恢复；增加 Xcode 资源同步脚本                                                                | 主页可用不等于所有入口可用；检查最终 app 资源快照                                               |
+| `525159f8`（v1.6.9）                         | 评论根宿主颜色变量与 Lit 主题校正、会话恢复参数、完整 Safari 版本链接                                                                         | 仅注入 CSS 文本、同步 update 内改 DOM 或发送错误主题事件都不足以保证最终颜色                    |
+| `a4e43ff1`                                   | 版本提醒作者地址改为维护者 Bilibili 空间                                                                                                      | 合并上游不能恢复上游作者链接                                                                    |
+| `9d2b3e75`（v1.7.4）                         | UP 横幅回归测试、Safari 可选能力隔离                                                                                                          | 缺设置先对齐源码与产物；不要初始化不可用的云同步/Cookie change 功能                             |
+| `122cbb37`（v1.7.6）                         | local-only 协调器、匿名搜索与 Safari bridge 合并                                                                                              | 旧云同步开关也不能越过能力边界；页面搜索桥不再是现行路径                                        |
+| `a9531408`、`84afbc6e`（v1.7.8–v1.7.9）      | 版本化 ping/构建标识、刷新提示、早期 pageLoading 与单一恢复生命周期                                                                           | 完整 manifest 版本与上游版本不同；旧脚本应提示刷新而非重复 mount                                |
+| `e743b983`（v1.7.10）                        | 接收打开标签页批量加入稍后再看；保留 querySerializer 与空 query 不附加问号                                                                    | 上游请求组装扩展不能覆盖 Safari 认证兼容层                                                      |
+| `0ca3465f`、`aa3d2f70`（v1.8.0）             | 上游超时/取消、共享状态及 Safari 验收中的 storage Disk I/O 修复                                                                               | 单个存储 ref 队列不能覆盖整个上下文，更不等于跨上下文锁                                         |
+| `f8957dba`、`b24d7962`、`7d052861`（v1.8.1） | 合并 HD 推荐与固定 APP client；收窄 page-world 钩子并隔离补丁；Safari 会话 DNR 移除 `tabIds`，随后尝试移除 `sec-ch-ua*`，但后者未解决规则拒绝 | 已更正根因：旧 `1002` 的分支正则被 WebKit 拒绝，不能把请求头推测当成已验证结论                  |
+| `c6f24500`（v1.8.1 候选修复）                | 拆分扫码/刷新 DNR 为无分支规则；听视频独立 ESM，后台/pageLoading 保持 IIFE                                                                    | 不恢复旧 `1002` 的 alternation；动态 import 的命名导出必须检查实际产物；Safari 手测仍由用户完成 |
+| `98ed387c` 交付记录                          | 记录 macOS 同步产生的 `* 2` 副本干扰 knip / Git refs                                                                                          | 先辨认重复文件与来源；不要批量删除名字含空格/数字的正常文件或手改 Git refs                      |
+| `9d840cd1`、`a0e63ff7`（v1.8.2）             | 合并环境光、沉浸式 iframe、推荐模式、动态列数、About 许可与 IndexedDB 缓存；恢复后台 browser info 注册；请求组装保留 body 模板键语义          | 上游新增 undefined 守卫不能改变 Safari 的 form body 字段归属；iframe/画布/IndexedDB 需实机手测  |
+| `236b2b9b`（v1.8.2 发布）                    | 按发布提交重建，tag `v1.8.2-safari.1` 与 GitHub Release 发布；zip 与安装应用逐文件一致                                                        | 发布构建的 commit 必须与 tag 和 `extension-safari/` 一致；文档提交后重建会改变内嵌构建标识      |
 
 按文件追查即可，不需要重新依赖旧聊天：
 
@@ -338,20 +338,20 @@ git show aa3d2f70 -- src/utils/storageWriteQueue.ts src/tests/storageWriteQueue.
 
 ## 故障定位与交付边界
 
-| 现象 | 优先检查 |
-| --- | --- |
-| 新源码构建成功，Safari 仍是旧界面 | 版本/commit、Xcode copied Resources、最终 `.appex`、安装路径、当前标签页是否刷新 |
-| 深色评论正文黑、输入框白 | `html.dark.bewly-design`、根内联原生变量、Lit theme、原生/Shadow 两类评论、旧补丁残留 |
-| 会话恢复后空白或重复 UI | PONG 身份、两层幂等标记、pageLoading 顺序、READY/FAILED、重复 `#bewly` |
-| 稍后再看首页可用但动态失败 | aid/bvid 归一化、原始页面 fetch、CSRF 是否存在、pending/失败回滚、是否误走后台 POST |
-| APP client 会话规则更新失败 | 旧 `1002` 是否仍含 `\|`、四条规则及清理 ID、Safari 无 `tabIds`/`sec-ch-ua*`、实际安装资源 |
-| FLV 直播预览加载失败 | `flvPlayer.js` 是否为 ESM、`flvjs` 命名导出、web-accessible resources、最终 app 三方资源一致性 |
-| 休眠后授权失败 | alarms、按需刷新、共享 promise、请求最终签名；只看设置页 token 存在不够 |
-| 设置不持久、壁纸替换失败 | 配额 vs Disk I/O、入口是否导入守卫、local-only 协调器、原子提交成功后再更新内存 |
-| 包签名通过但版本错误 | 父 App 与 Extension 的 Info.plist、最终 zip 内 app、资源一致性、实际 arm64 架构 |
-| 环境光不显示 | 设置是否开启、页面是否受支持、video 跨域导致 canvas tainted（引擎已捕获降级）、最终 app 资源 |
-| 沉浸式模式空白或重复 | iframe 是否加载、`window.name` 预加载状态、`postMessage` origin、`all_frames`、控制台 CSP/跨域错误 |
-| 关于页浏览器信息错误或为空 | `GET_BROWSER_INFO_MESSAGE` 是否注册、后台上下文、消息失败后的页面 UA 回退 |
+| 现象                              | 优先检查                                                                                           |
+| --------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 新源码构建成功，Safari 仍是旧界面 | 版本/commit、Xcode copied Resources、最终 `.appex`、安装路径、当前标签页是否刷新                   |
+| 深色评论正文黑、输入框白          | `html.dark.bewly-design`、根内联原生变量、Lit theme、原生/Shadow 两类评论、旧补丁残留              |
+| 会话恢复后空白或重复 UI           | PONG 身份、两层幂等标记、pageLoading 顺序、READY/FAILED、重复 `#bewly`                             |
+| 稍后再看首页可用但动态失败        | aid/bvid 归一化、原始页面 fetch、CSRF 是否存在、pending/失败回滚、是否误走后台 POST                |
+| APP client 会话规则更新失败       | 旧 `1002` 是否仍含 `\|`、四条规则及清理 ID、Safari 无 `tabIds`/`sec-ch-ua*`、实际安装资源          |
+| FLV 直播预览加载失败              | `flvPlayer.js` 是否为 ESM、`flvjs` 命名导出、web-accessible resources、最终 app 三方资源一致性     |
+| 休眠后授权失败                    | alarms、按需刷新、共享 promise、请求最终签名；只看设置页 token 存在不够                            |
+| 设置不持久、壁纸替换失败          | 配额 vs Disk I/O、入口是否导入守卫、local-only 协调器、原子提交成功后再更新内存                    |
+| 包签名通过但版本错误              | 父 App 与 Extension 的 Info.plist、最终 zip 内 app、资源一致性、实际 arm64 架构                    |
+| 环境光不显示                      | 设置是否开启、页面是否受支持、video 跨域导致 canvas tainted（引擎已捕获降级）、最终 app 资源       |
+| 沉浸式模式空白或重复              | iframe 是否加载、`window.name` 预加载状态、`postMessage` origin、`all_frames`、控制台 CSP/跨域错误 |
+| 关于页浏览器信息错误或为空        | `GET_BROWSER_INFO_MESSAGE` 是否注册、后台上下文、消息失败后的页面 UA 回退                          |
 
 手测以真实 macOS Safari 为准，至少记录准确 macOS/Safari/Xcode 版本、提交和
 未测项。Vitest/mock、Linux CI、Chromium 或自动化 WebKit 都不能代替 Safari

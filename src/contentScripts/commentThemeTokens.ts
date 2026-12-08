@@ -40,9 +40,10 @@ export const COMMENT_THEME_OWNED_PROPERTIES = [
 
 export type CommentThemePalette = Record<string, string>
 
-type CommentThemeWindow = Window & typeof globalThis & {
-  [COMMENT_THEME_TOKENS_INSTALLED]?: boolean
-}
+type CommentThemeWindow = Window &
+  typeof globalThis & {
+    [COMMENT_THEME_TOKENS_INSTALLED]?: boolean
+  }
 
 type ResolveCommentThemePalette = (targetWindow: CommentThemeWindow) => CommentThemePalette
 
@@ -56,24 +57,19 @@ function resolveColor(
   probe.style.color = `var(${sourceProperty}, ${fallback})`
 
   const resolved = targetWindow.getComputedStyle(probe).color.trim()
-  if (!resolved || resolved.includes('var('))
-    return fallback
+  if (!resolved || resolved.includes('var(')) return fallback
   return resolved
 }
 
 function getRgbTuple(color: string) {
-  const rgb = color.match(
-    /^rgba?\(\s*([\d.]+)(?:\s*,\s*|\s+)([\d.]+)(?:\s*,\s*|\s+)([\d.]+)/i,
-  )
+  const rgb = color.match(/^rgba?\(\s*([\d.]+)(?:\s*,\s*|\s+)([\d.]+)(?:\s*,\s*|\s+)([\d.]+)/i)
   if (rgb)
     return `${Math.round(Number(rgb[1]))}, ${Math.round(Number(rgb[2]))}, ${Math.round(Number(rgb[3]))}`
 
-  const srgb = color.match(
-    /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i,
-  )
+  const srgb = color.match(/^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i)
   if (srgb) {
     return [srgb[1], srgb[2], srgb[3]]
-      .map(channel => Math.round(Number(channel) * 255))
+      .map((channel) => Math.round(Number(channel) * 255))
       .join(', ')
   }
 
@@ -85,7 +81,8 @@ export function resolveCommentThemePalette(
 ) {
   const probe = targetWindow.document.createElement('span')
   probe.setAttribute('aria-hidden', 'true')
-  probe.style.cssText = 'position:fixed;left:-10000px;top:-10000px;visibility:hidden;pointer-events:none'
+  probe.style.cssText =
+    'position:fixed;left:-10000px;top:-10000px;visibility:hidden;pointer-events:none'
   targetWindow.document.documentElement.appendChild(probe)
 
   try {
@@ -95,8 +92,7 @@ export function resolveCommentThemePalette(
     })
     palette['--bg1_rgb'] = getRgbTuple(palette['--bg1'])
     return palette
-  }
-  finally {
+  } finally {
     probe.remove()
   }
 }
@@ -109,8 +105,7 @@ export function applyCommentThemePalette(root: HTMLElement, palette: CommentThem
 }
 
 export function clearCommentThemePalette(root: HTMLElement) {
-  if (!root.hasAttribute(COMMENT_THEME_CONTROL_ATTR))
-    return
+  if (!root.hasAttribute(COMMENT_THEME_CONTROL_ATTR)) return
 
   COMMENT_THEME_OWNED_PROPERTIES.forEach((property) => {
     root.style.removeProperty(property)
@@ -124,12 +119,10 @@ function isCommentThemeActive(targetWindow: CommentThemeWindow) {
 }
 
 function findCommentRootsInNode(targetWindow: CommentThemeWindow, node: Node) {
-  if (!(node instanceof targetWindow.Element))
-    return []
+  if (!(node instanceof targetWindow.Element)) return []
 
   const roots: HTMLElement[] = []
-  if (node.matches(COMMENT_ROOT_SELECTOR))
-    roots.push(node as HTMLElement)
+  if (node.matches(COMMENT_ROOT_SELECTOR)) roots.push(node as HTMLElement)
   roots.push(...Array.from(node.querySelectorAll<HTMLElement>(COMMENT_ROOT_SELECTOR)))
   return roots
 }
@@ -138,12 +131,10 @@ export function installCommentThemeTokens(
   targetWindow: CommentThemeWindow = window as CommentThemeWindow,
   resolvePalette: ResolveCommentThemePalette = resolveCommentThemePalette,
 ) {
-  if (targetWindow[COMMENT_THEME_TOKENS_INSTALLED])
-    return
+  if (targetWindow[COMMENT_THEME_TOKENS_INSTALLED]) return
 
   const documentElement = targetWindow.document.documentElement
-  if (!documentElement)
-    return
+  if (!documentElement) return
 
   let syncScheduled = false
 
@@ -153,19 +144,16 @@ export function installCommentThemeTokens(
       : Array.from(targetWindow.document.querySelectorAll<HTMLElement>(COMMENT_ROOT_SELECTOR))
 
     if (isCommentThemeActive(targetWindow)) {
-      if (targets.length === 0)
-        return
+      if (targets.length === 0) return
       const palette = resolvePalette(targetWindow)
-      targets.forEach(root => applyCommentThemePalette(root, palette))
-    }
-    else {
+      targets.forEach((root) => applyCommentThemePalette(root, palette))
+    } else {
       targets.forEach(clearCommentThemePalette)
     }
   }
 
   const scheduleFullSync = () => {
-    if (syncScheduled)
-      return
+    if (syncScheduled) return
     syncScheduled = true
     targetWindow.queueMicrotask(() => {
       syncScheduled = false
@@ -183,11 +171,10 @@ export function installCommentThemeTokens(
     const addedRoots = new Set<HTMLElement>()
     mutations.forEach((mutation) => {
       mutation.addedNodes.forEach((node) => {
-        findCommentRootsInNode(targetWindow, node).forEach(root => addedRoots.add(root))
+        findCommentRootsInNode(targetWindow, node).forEach((root) => addedRoots.add(root))
       })
     })
-    if (addedRoots.size > 0)
-      syncRoots(addedRoots)
+    if (addedRoots.size > 0) syncRoots(addedRoots)
   })
   rootObserver.observe(documentElement, {
     childList: true,

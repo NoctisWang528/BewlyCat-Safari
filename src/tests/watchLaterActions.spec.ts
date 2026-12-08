@@ -12,14 +12,11 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastWarning: vi.fn(),
   entries: undefined as Map<string, boolean> | undefined,
-  setWatchLater(target: { aid?: number | string, bvid?: string }, added: boolean) {
+  setWatchLater(target: { aid?: number | string; bvid?: string }, added: boolean) {
     const key = target.bvid || `aid:${Number(target.aid || 0)}`
-    if (!mocks.entries)
-      throw new Error('watchLaterState mock not ready')
-    if (added)
-      mocks.entries.set(key, true)
-    else
-      mocks.entries.delete(key)
+    if (!mocks.entries) throw new Error('watchLaterState mock not ready')
+    if (added) mocks.entries.set(key, true)
+    else mocks.entries.delete(key)
   },
 }))
 
@@ -27,21 +24,19 @@ vi.mock('~/logic/watchLaterState', async () => {
   const { reactive } = await import('vue')
   const entries = reactive(new Map<string, boolean>())
   mocks.entries = entries
-  const toKey = (target?: { aid?: number | string, bvid?: string }) =>
+  const toKey = (target?: { aid?: number | string; bvid?: string }) =>
     target?.bvid || `aid:${Number(target?.aid || 0)}`
   return {
     getWatchLaterAid: (target?: { aid?: number | string }) => {
       const aid = Number(target?.aid || 0)
       return Number.isSafeInteger(aid) && aid > 0 ? aid : undefined
     },
-    isInWatchLater: (target?: { aid?: number | string, bvid?: string }) =>
+    isInWatchLater: (target?: { aid?: number | string; bvid?: string }) =>
       entries.get(toKey(target)) ?? false,
-    markWatchLater: (target: { aid?: number, bvid?: string }, added: boolean) => {
+    markWatchLater: (target: { aid?: number; bvid?: string }, added: boolean) => {
       const key = toKey(target)
-      if (added)
-        entries.set(key, true)
-      else
-        entries.delete(key)
+      if (added) entries.set(key, true)
+      else entries.delete(key)
       mocks.markWatchLater(target, added)
     },
   }
@@ -133,9 +128,12 @@ describe('watchLaterActions', () => {
 
   it('deduplicates concurrent requests for the same target', async () => {
     let resolveRequest: (value: unknown) => void = () => {}
-    mocks.saveToWatchLater.mockImplementationOnce(() => new Promise((resolve) => {
-      resolveRequest = resolve
-    }))
+    mocks.saveToWatchLater.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRequest = resolve
+        }),
+    )
 
     const firstRequest = toggleWatchLaterTarget({ aid: 123 })
     const secondRequest = toggleWatchLaterTarget({ aid: 123 })

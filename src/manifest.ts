@@ -2,11 +2,14 @@ import fs from 'fs-extra'
 import type { Manifest } from 'webextension-polyfill'
 
 import type PkgType from '../package.json'
-import { isDev, isFirefox, isSafari, r } from '../scripts/utils'
-import { CONTENT_SCRIPT_EXCLUDE_MATCHES, CONTENT_SCRIPT_MATCHES } from './constants/contentScript'
+import { isDev, isFirefox, isSafari, r } from '../scripts/utils.ts'
+import {
+  CONTENT_SCRIPT_EXCLUDE_MATCHES,
+  CONTENT_SCRIPT_MATCHES,
+} from './constants/contentScript.ts'
 
 export async function getManifest() {
-  const pkg = await fs.readJSON(r('package.json')) as typeof PkgType
+  const pkg = (await fs.readJSON(r('package.json'))) as typeof PkgType
 
   // update this file to update this manifest.json
   // can also be conditional based on your need
@@ -22,14 +25,15 @@ export async function getManifest() {
     },
     options_ui: {
       page: 'dist/options/index.html',
-      ...isSafari ? {} : { open_in_tab: true },
+      ...(isSafari ? {} : { open_in_tab: true }),
     },
 
     // Setting `persistent` to true in Manifest V3 results in an error in Firefox
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background
-    background: (isFirefox || isSafari)
-      ? { scripts: ['./dist/background/index.js'] }
-      : { service_worker: './dist/background/index.js', type: 'module' },
+    background:
+      isFirefox || isSafari
+        ? { scripts: ['./dist/background/index.js'] }
+        : { service_worker: './dist/background/index.js', type: 'module' },
 
     icons: {
       16: 'assets/icon-512.png',
@@ -40,39 +44,34 @@ export async function getManifest() {
       'storage',
       'alarms',
       'cookies',
-      isSafari
-        ? 'declarativeNetRequestWithHostAccess'
-        : 'declarativeNetRequest',
-      ...!isFirefox ? ['scripting'] : [],
-      ...isFirefox
-        ? ['webRequest', 'webRequestBlocking']
-        : [],
+      isSafari ? 'declarativeNetRequestWithHostAccess' : 'declarativeNetRequest',
+      ...(!isFirefox ? ['scripting'] : []),
+      ...(isFirefox ? ['webRequest', 'webRequestBlocking'] : []),
     ],
-    host_permissions: [
-      '*://*.bilibili.com/*',
-      '*://*.hdslb.com/*',
-    ],
+    host_permissions: ['*://*.bilibili.com/*', '*://*.hdslb.com/*'],
     content_scripts: [
       {
         matches: [...CONTENT_SCRIPT_MATCHES],
         exclude_matches: [...CONTENT_SCRIPT_EXCLUDE_MATCHES],
         js: ['./dist/contentScripts/pageLoading.js', './dist/contentScripts/index.global.js'],
         run_at: 'document_start',
-        ...isSafari ? {} : { match_about_blank: true },
+        ...(isSafari ? {} : { match_about_blank: true }),
         all_frames: true,
       },
       // Safari does not support world: "MAIN" — inject via web_accessible_resources instead
-      ...isSafari
+      ...(isSafari
         ? []
-        : [{
-            matches: [...CONTENT_SCRIPT_MATCHES],
-            exclude_matches: [...CONTENT_SCRIPT_EXCLUDE_MATCHES],
-            js: ['./dist/contentScripts/inject.global.js'],
-            run_at: 'document_start' as const,
-            match_about_blank: true,
-            all_frames: true,
-            world: 'MAIN' as const,
-          }],
+        : [
+            {
+              matches: [...CONTENT_SCRIPT_MATCHES],
+              exclude_matches: [...CONTENT_SCRIPT_EXCLUDE_MATCHES],
+              js: ['./dist/contentScripts/inject.global.js'],
+              run_at: 'document_start' as const,
+              match_about_blank: true,
+              all_frames: true,
+              world: 'MAIN' as const,
+            },
+          ]),
     ],
     web_accessible_resources: [
       {
@@ -80,14 +79,16 @@ export async function getManifest() {
           'dist/contentScripts/inject.global.js',
           'assets/*',
           'dist/contentScripts/flvPlayer.js',
+          'dist/contentScripts/main.js',
+          'dist/chunks/*.js',
         ],
         matches: [...CONTENT_SCRIPT_MATCHES],
       },
     ],
     content_security_policy: {
-      extension_pages: 'script-src \'self\'; object-src \'self\'',
+      extension_pages: "script-src 'self'; object-src 'self'",
     },
-    ...isFirefox
+    ...(isFirefox
       ? {}
       : {
           declarative_net_request: {
@@ -99,11 +100,12 @@ export async function getManifest() {
               },
             ],
           },
-        },
+        }),
   }
 
-  if (isDev)
-    manifest.permissions?.push('webNavigation')
+  if (!isSafari) manifest.optional_permissions = ['downloads']
+
+  if (isDev) manifest.permissions?.push('webNavigation')
 
   if (isFirefox) {
     manifest.browser_specific_settings = {

@@ -6,7 +6,9 @@
     "src/options/main.ts",
     "src/components/**",
     "scripts/*.ts",
-    "*.config.*"
+    "*.config.*",
+    "scripts/*.mjs",
+    ".github/scripts/*.mjs"
   ],
   "ignoreDependencies": [
     "@iconify/json",

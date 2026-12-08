@@ -11,10 +11,12 @@ describe('background request assembly', () => {
 
   beforeEach(() => {
     originalFetch = globalThis.fetch
-    fetchSpy = vi.fn(async () => new Response(
-      JSON.stringify({ code: 0, data: null }),
-      { headers: { 'Content-Type': 'application/json' } },
-    ))
+    fetchSpy = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ code: 0, data: null }), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
     globalThis.fetch = fetchSpy as any
     debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {})
   })

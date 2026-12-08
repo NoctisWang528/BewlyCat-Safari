@@ -24,7 +24,10 @@ describe('apiClient response validation', () => {
   })
 
   it('returns response when it has code property', async () => {
-    vi.mocked(browser.runtime.sendMessage).mockResolvedValueOnce({ ok: true, data: { code: 0, data: { mid: 123 } } })
+    vi.mocked(browser.runtime.sendMessage).mockResolvedValueOnce({
+      ok: true,
+      data: { code: 0, data: { mid: 123 } },
+    })
     const result = await api.user.getUserInfo()
     expect(result).toEqual({ code: 0, data: { mid: 123 } })
   })
@@ -35,25 +38,37 @@ describe('apiClient response validation', () => {
   })
 
   it('throws ERR_INVALID_API_RESPONSE when response has no code', async () => {
-    vi.mocked(browser.runtime.sendMessage).mockResolvedValueOnce({ ok: true, data: { data: 'test' } })
+    vi.mocked(browser.runtime.sendMessage).mockResolvedValueOnce({
+      ok: true,
+      data: { data: 'test' },
+    })
     const promise = api.user.getUserInfo()
     await expect(promise).rejects.toThrow('Invalid API response from')
     await expect(promise).rejects.toMatchObject({ code: 'ERR_INVALID_API_RESPONSE' })
   })
 
   it('throws ERR_INVALID_API_RESPONSE when response is a non-object', async () => {
-    vi.mocked(browser.runtime.sendMessage).mockResolvedValueOnce({ ok: true, data: 'string-response' })
+    vi.mocked(browser.runtime.sendMessage).mockResolvedValueOnce({
+      ok: true,
+      data: 'string-response',
+    })
     await expect(api.user.getUserInfo()).rejects.toThrow('Invalid API response from')
   })
 
   it('passes through normal API responses with code', async () => {
-    vi.mocked(browser.runtime.sendMessage).mockResolvedValueOnce({ ok: true, data: { code: 0, data: { items: [] } } })
+    vi.mocked(browser.runtime.sendMessage).mockResolvedValueOnce({
+      ok: true,
+      data: { code: 0, data: { items: [] } },
+    })
     const result = await api.video.getRecommendVideos()
     expect(result).toHaveProperty('code', 0)
   })
 
   it('passes through error codes from API', async () => {
-    vi.mocked(browser.runtime.sendMessage).mockResolvedValueOnce({ ok: true, data: { code: -101, message: 'not logged in' } })
+    vi.mocked(browser.runtime.sendMessage).mockResolvedValueOnce({
+      ok: true,
+      data: { code: -101, message: 'not logged in' },
+    })
     const result = await api.user.getUserInfo()
     expect(result).toEqual({ code: -101, message: 'not logged in' })
   })
@@ -97,13 +112,19 @@ describe('apiClient response validation', () => {
   })
 
   it('sends depersonalized searches through anonymous WBI signing', async () => {
-    vi.mocked(browser.runtime.sendMessage).mockResolvedValueOnce({ ok: true, data: { code: 0, data: [] } })
+    vi.mocked(browser.runtime.sendMessage).mockResolvedValueOnce({
+      ok: true,
+      data: { code: 0, data: [] },
+    })
     settings.value.depersonalizeSearchResults = true
     const nonSafariApi = new APIClient(false)
 
     await nonSafariApi.search.searchAll({ keyword: 'BewlyCat' })
 
-    const message = vi.mocked(browser.runtime.sendMessage).mock.calls[0]?.[0] as Record<string, unknown>
+    const message = vi.mocked(browser.runtime.sendMessage).mock.calls[0]?.[0] as Record<
+      string,
+      unknown
+    >
     expect(message).toMatchObject({
       type: 'searchAll',
       data: {

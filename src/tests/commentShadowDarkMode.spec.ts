@@ -34,8 +34,7 @@ function defineCommentRoot(
 
     update() {
       this.updateCount++
-      if (options.resetThemeDuringUpdate)
-        this.theme = 'light'
+      if (options.resetThemeDuringUpdate) this.theme = 'light'
 
       const root = this.shadowRoot || this.attachShadow({ mode: 'open' })
       if (options.withLegacyStyles) {
@@ -56,18 +55,18 @@ function defineCommentRoot(
 }
 
 async function flushCommentThemeSync() {
-  await new Promise<void>(resolve => queueMicrotask(resolve))
-  await new Promise<void>(resolve => queueMicrotask(resolve))
+  await new Promise<void>((resolve) => queueMicrotask(resolve))
+  await new Promise<void>((resolve) => queueMicrotask(resolve))
 }
 
 async function waitForMutationObserver() {
-  await new Promise(resolve => setTimeout(resolve, 0))
+  await new Promise((resolve) => setTimeout(resolve, 0))
   await flushCommentThemeSync()
 }
 
 describe('comment shadow dark mode', () => {
   afterEach(() => {
-    document.querySelectorAll('iframe').forEach(iframe => iframe.remove())
+    document.querySelectorAll('iframe').forEach((iframe) => iframe.remove())
     vi.restoreAllMocks()
   })
 
@@ -160,15 +159,21 @@ describe('comment shadow dark mode', () => {
     root.update()
 
     expect(root.shadowRoot!.querySelector(`#${COMMENT_SHADOW_DARK_STYLE_ID}`)).toBeTruthy()
-    expect(root.shadowRoot!.querySelector('bili-rich-text')!.shadowRoot!
-      .querySelector(`#${COMMENT_SHADOW_DARK_STYLE_ID}`)).toBeTruthy()
+    expect(
+      root
+        .shadowRoot!.querySelector('bili-rich-text')!
+        .shadowRoot!.querySelector(`#${COMMENT_SHADOW_DARK_STYLE_ID}`),
+    ).toBeTruthy()
 
     installCommentShadowDarkMode(target)
     await flushCommentThemeSync()
 
     expect(root.shadowRoot!.querySelector(`#${COMMENT_SHADOW_DARK_STYLE_ID}`)).toBeNull()
-    expect(root.shadowRoot!.querySelector('bili-rich-text')!.shadowRoot!
-      .querySelector(`#${COMMENT_SHADOW_DARK_STYLE_ID}`)).toBeNull()
+    expect(
+      root
+        .shadowRoot!.querySelector('bili-rich-text')!
+        .shadowRoot!.querySelector(`#${COMMENT_SHADOW_DARK_STYLE_ID}`),
+    ).toBeNull()
   })
 
   it('releases theme control when BewlyCat styling is disabled', async () => {

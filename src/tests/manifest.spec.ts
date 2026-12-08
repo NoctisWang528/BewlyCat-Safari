@@ -20,7 +20,7 @@ vi.mock('../../scripts/utils', () => ({
   isFirefox: false,
   isSafari: true,
   port: 5173,
-  r: vi.fn(value => value),
+  r: vi.fn((value) => value),
 }))
 
 describe('safari manifest', () => {
@@ -32,17 +32,16 @@ describe('safari manifest', () => {
     expect(manifest.background).toEqual({
       scripts: ['./dist/background/index.js'],
     })
-    expect(manifest.permissions).toEqual(expect.arrayContaining([
-      'alarms',
-      'cookies',
-      'declarativeNetRequestWithHostAccess',
-      'scripting',
-      'storage',
-    ]))
-    expect(manifest.host_permissions).toEqual([
-      '*://*.bilibili.com/*',
-      '*://*.hdslb.com/*',
-    ])
+    expect(manifest.permissions).toEqual(
+      expect.arrayContaining([
+        'alarms',
+        'cookies',
+        'declarativeNetRequestWithHostAccess',
+        'scripting',
+        'storage',
+      ]),
+    )
+    expect(manifest.host_permissions).toEqual(['*://*.bilibili.com/*', '*://*.hdslb.com/*'])
     expect(manifest.content_scripts).toHaveLength(1)
     expect(manifest.content_scripts?.[0]).toMatchObject({
       exclude_matches: [
@@ -54,13 +53,14 @@ describe('safari manifest', () => {
       js: ['./dist/contentScripts/pageLoading.js', './dist/contentScripts/index.global.js'],
     })
     const webAccessibleResource = manifest.web_accessible_resources?.[0]
-    const webAccessibleFiles = typeof webAccessibleResource === 'object'
-      ? webAccessibleResource.resources
-      : []
-    expect(webAccessibleFiles).toEqual(expect.arrayContaining([
-      'dist/contentScripts/inject.global.js',
-      'dist/contentScripts/flvPlayer.js',
-    ]))
+    const webAccessibleFiles =
+      typeof webAccessibleResource === 'object' ? webAccessibleResource.resources : []
+    expect(webAccessibleFiles).toEqual(
+      expect.arrayContaining([
+        'dist/contentScripts/inject.global.js',
+        'dist/contentScripts/flvPlayer.js',
+      ]),
+    )
     expect(webAccessibleFiles).not.toContain('dist/audioWorklets/volume-normalization.js')
     expect(serialized).not.toContain('"persistent"')
     expect(serialized).not.toContain('"world"')

@@ -5,11 +5,35 @@ import { useToast } from 'vue-toastification'
 import Select from '~/components/Select.vue'
 import { useDark } from '~/composables/useDark'
 import { WALLPAPERS } from '~/constants/imgs'
-import { localSettings, localSettingsReady, settings } from '~/logic'
-import { extractWallpaperId, hasLocalWallpaper, isLocalWallpaperUrl, localWallpapersLoaded, removeLocalWallpaper, replaceLocalWallpaper, resolveWallpaperUrl } from '~/utils/localWallpaper'
+import {
+  localSettings,
+  localSettingsReady,
+  settings,
+  settingsReady,
+  waitForInlineWallpaperMigration,
+} from '~/logic'
+import {
+  extractWallpaperId,
+  hasLocalWallpaper,
+  isLocalWallpaperUrl,
+  isWallpaperDataUrl,
+  localWallpapersIndexLoaded,
+  removeLocalWallpaper,
+  replaceLocalWallpaper,
+  storeLocalWallpaperDataUrl,
+} from '~/utils/localWallpaper'
 import { compressAndResizeImage } from '~/utils/main'
 import type { LocalWallpaperSlotKey, WallpaperSettingKey } from '~/utils/wallpaper'
-import { LOCAL_WALLPAPER_SLOT_KEYS, WALLPAPER_SETTING_KEYS } from '~/utils/wallpaper'
+import {
+  acquireWallpaperSource,
+  LOCAL_WALLPAPER_SLOT_KEYS,
+  WALLPAPER_SETTING_KEYS,
+} from '~/utils/wallpaper'
+import {
+  DEFAULT_WALLPAPER_CACHE_HOURS,
+  isPermanentWallpaperCache,
+  WALLPAPER_CACHE_PERMANENT,
+} from '~/utils/wallpaperCache'
 
 import SettingsItem from './SettingsItem.vue'
 import SettingsItemGroup from './SettingsItemGroup.vue'
@@ -21,6 +45,7 @@ interface Props {
 }
 type WallpaperMode = 'buildIn' | 'byUrl'
 type EditingTheme = 'light' | 'dark'
+type WallpaperCacheMode = 'off' | 'permanent' | 'custom'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -32,64 +57,71 @@ const isGlobal = computed(() => props.type === 'global')
 
 function hasAnyActiveGlobalWallpaper() {
   return Boolean(
-    settings.value.wallpaper
-    || (settings.value.individuallySetDarkModeWallpaper && settings.value.darkModeWallpaper),
+    settings.value.wallpaper ||
+    (settings.value.individuallySetDarkModeWallpaper && settings.value.darkModeWallpaper),
   )
 }
 
 const individuallySetDarkModeWallpaper = computed<boolean>({
-  get: () => isGlobal.value
-    ? settings.value.individuallySetDarkModeWallpaper
-    : settings.value.searchPageIndividuallySetDarkModeWallpaper,
+  get: () =>
+    isGlobal.value
+      ? settings.value.individuallySetDarkModeWallpaper
+      : settings.value.searchPageIndividuallySetDarkModeWallpaper,
   set: (enabled) => {
-    if (isGlobal.value)
-      settings.value.individuallySetDarkModeWallpaper = enabled
-    else
-      settings.value.searchPageIndividuallySetDarkModeWallpaper = enabled
+    if (isGlobal.value) settings.value.individuallySetDarkModeWallpaper = enabled
+    else settings.value.searchPageIndividuallySetDarkModeWallpaper = enabled
 
     if (enabled) {
       editingTheme.value = isDark.value ? 'dark' : 'light'
-      const lightUrl = isGlobal.value ? settings.value.wallpaper : settings.value.searchPageWallpaper
-      const lightMode = isGlobal.value ? settings.value.wallpaperMode : settings.value.searchPageWallpaperMode
-      const darkUrl = isGlobal.value ? settings.value.darkModeWallpaper : settings.value.searchPageDarkModeWallpaper
+      const lightUrl = isGlobal.value
+        ? settings.value.wallpaper
+        : settings.value.searchPageWallpaper
+      const lightMode = isGlobal.value
+        ? settings.value.wallpaperMode
+        : settings.value.searchPageWallpaperMode
+      const darkUrl = isGlobal.value
+        ? settings.value.darkModeWallpaper
+        : settings.value.searchPageDarkModeWallpaper
 
       // 首次开启且深色模式尚未设置壁纸时，沿用当前浅色壁纸，避免切开开关后深色模式立即变空。
       if (!darkUrl && lightUrl) {
-        const canCopyLocal = !isLocalWallpaper(lightUrl)
-          || !localSettings.value.locallyUploadedDarkWallpaper
-          || localSettings.value.locallyUploadedDarkWallpaper.url === lightUrl
+        const canCopyLocal =
+          !isLocalWallpaper(lightUrl) ||
+          !localSettings.value.locallyUploadedDarkWallpaper ||
+          localSettings.value.locallyUploadedDarkWallpaper.url === lightUrl
 
         if (canCopyLocal) {
           if (isGlobal.value) {
             settings.value.darkModeWallpaperMode = lightMode
             settings.value.darkModeWallpaper = lightUrl
-          }
-          else {
+          } else {
             settings.value.searchPageDarkModeWallpaperMode = lightMode
             settings.value.searchPageDarkModeWallpaper = lightUrl
           }
 
           if (
-            isLocalWallpaper(lightUrl)
-            && !localSettings.value.locallyUploadedDarkWallpaper
-            && localSettings.value.locallyUploadedWallpaper?.url === lightUrl
+            isLocalWallpaper(lightUrl) &&
+            !localSettings.value.locallyUploadedDarkWallpaper &&
+            localSettings.value.locallyUploadedWallpaper?.url === lightUrl
           ) {
-            localSettings.value.locallyUploadedDarkWallpaper = { ...localSettings.value.locallyUploadedWallpaper }
+            localSettings.value.locallyUploadedDarkWallpaper = {
+              ...localSettings.value.locallyUploadedWallpaper,
+            }
           }
         }
       }
-    }
-    else if (isGlobal.value && !settings.value.wallpaper) {
+    } else if (isGlobal.value && !settings.value.wallpaper) {
       settings.value.enableWallpaperMasking = false
     }
   },
 })
 
-const isEditingDark = computed(() => individuallySetDarkModeWallpaper.value && editingTheme.value === 'dark')
+const isEditingDark = computed(
+  () => individuallySetDarkModeWallpaper.value && editingTheme.value === 'dark',
+)
 
 const activeWallpaperKey = computed<WallpaperSettingKey>(() => {
-  if (isGlobal.value)
-    return isEditingDark.value ? 'darkModeWallpaper' : 'wallpaper'
+  if (isGlobal.value) return isEditingDark.value ? 'darkModeWallpaper' : 'wallpaper'
   return isEditingDark.value ? 'searchPageDarkModeWallpaper' : 'searchPageWallpaper'
 })
 
@@ -102,8 +134,12 @@ const activeLocalWallpaper = computed(() => localSettings.value[activeLocalSlotK
 const wallpaperMode = computed<WallpaperMode>({
   get: () => {
     if (isGlobal.value)
-      return isEditingDark.value ? settings.value.darkModeWallpaperMode : settings.value.wallpaperMode
-    return isEditingDark.value ? settings.value.searchPageDarkModeWallpaperMode : settings.value.searchPageWallpaperMode
+      return isEditingDark.value
+        ? settings.value.darkModeWallpaperMode
+        : settings.value.wallpaperMode
+    return isEditingDark.value
+      ? settings.value.searchPageDarkModeWallpaperMode
+      : settings.value.searchPageWallpaperMode
   },
   set: changeWallpaperType,
 })
@@ -115,20 +151,231 @@ const currentWallpaper = computed<string>({
   set: changeWallpaper,
 })
 
-const wallpaperModeOptions = computed<{ label: string, value: WallpaperMode }[]>(() => [
+const wallpaperModeOptions = computed<{ label: string; value: WallpaperMode }[]>(() => [
   { label: t('settings.wallpaper_mode_opt.build_in'), value: 'buildIn' },
   { label: t('settings.wallpaper_mode_opt.by_url'), value: 'byUrl' },
 ])
 
-// 计算本地壁纸的实际显示URL
-const localWallpaperDisplayUrl = computed(() => {
-  const localWallpaper = activeLocalWallpaper.value
-  if (!localWallpaper?.url) {
-    return null
+const currentCacheTime = computed<number>({
+  get: () =>
+    isGlobal.value
+      ? settings.value.wallpaperCacheTime
+      : settings.value.searchPageWallpaperCacheTime,
+  set: (value) => {
+    if (isGlobal.value) settings.value.wallpaperCacheTime = value
+    else settings.value.searchPageWallpaperCacheTime = value
+  },
+})
+
+const lastCustomCacheHours = ref(
+  currentCacheTime.value > 0 ? currentCacheTime.value : DEFAULT_WALLPAPER_CACHE_HOURS,
+)
+
+watch(currentCacheTime, (value) => {
+  if (value > 0) lastCustomCacheHours.value = value
+})
+
+const wallpaperCacheMode = computed<WallpaperCacheMode>({
+  get: () => {
+    if (isPermanentWallpaperCache(currentCacheTime.value)) return 'permanent'
+    return currentCacheTime.value > 0 ? 'custom' : 'off'
+  },
+  set: (mode) => {
+    if (mode === 'off') {
+      currentCacheTime.value = 0
+      return
+    }
+    if (mode === 'permanent') {
+      currentCacheTime.value = WALLPAPER_CACHE_PERMANENT
+      return
+    }
+    currentCacheTime.value = Math.min(
+      168,
+      Math.max(1, Math.round(lastCustomCacheHours.value || DEFAULT_WALLPAPER_CACHE_HOURS)),
+    )
+  },
+})
+
+const wallpaperCacheHours = computed<number>({
+  get: () => (currentCacheTime.value > 0 ? currentCacheTime.value : lastCustomCacheHours.value),
+  set: (value) => {
+    const parsed = Number(value)
+    if (!Number.isFinite(parsed)) return
+    const clamped = Math.min(168, Math.max(1, Math.round(parsed)))
+    lastCustomCacheHours.value = clamped
+    currentCacheTime.value = clamped
+  },
+})
+
+const wallpaperCacheModeOptions = computed<{ label: string; value: WallpaperCacheMode }[]>(() => [
+  { label: t('settings.wallpaper_cache_mode_opt.off'), value: 'off' },
+  { label: t('settings.wallpaper_cache_mode_opt.permanent'), value: 'permanent' },
+  { label: t('settings.wallpaper_cache_mode_opt.custom'), value: 'custom' },
+])
+
+const isPreviewActive = ref(true)
+onActivated(() => {
+  isPreviewActive.value = true
+})
+onDeactivated(() => {
+  isPreviewActive.value = false
+})
+
+const localIndexReady = ref(false)
+void localWallpapersIndexLoaded.then(() => {
+  localIndexReady.value = true
+})
+
+const resolvedUrlWallpaperPreview = ref('')
+let urlPreviewRelease: (() => void) | null = null
+let urlPreviewFallback = ''
+
+function commitUrlWallpaperPreview(
+  nextUrl: string,
+  nextRelease: (() => void) | null,
+  nextFallback = '',
+) {
+  const previousRelease = urlPreviewRelease
+  urlPreviewRelease = nextRelease
+  urlPreviewFallback = nextFallback
+  resolvedUrlWallpaperPreview.value = nextUrl
+  if (previousRelease && previousRelease !== nextRelease) {
+    previousRelease()
+  }
+}
+
+function handleUrlWallpaperPreviewLoad() {
+  urlPreviewFallback = ''
+}
+
+function handleUrlWallpaperPreviewError(event: Event) {
+  if (urlPreviewFallback) {
+    const fallbackUrl = urlPreviewFallback
+    commitUrlWallpaperPreview(fallbackUrl, null, '')
+    return
   }
 
-  // 使用新的解析函数
-  return resolveWallpaperUrl(localWallpaper.url)
+  const target = event.target as HTMLImageElement | null
+  if (target) target.style.display = 'none'
+}
+
+watch(
+  [currentWallpaper, currentCacheTime, isBuildInWallpaper, isPreviewActive],
+  ([url, cacheTime, isBuildIn, active], _oldValue, onCleanup) => {
+    let aborted = false
+    onCleanup(() => {
+      aborted = true
+    })
+
+    if (!active || isBuildIn || !url) {
+      commitUrlWallpaperPreview('', null)
+      return
+    }
+
+    void acquireWallpaperSource(url, cacheTime)
+      .then((handle) => {
+        if (aborted) {
+          handle.release()
+          return
+        }
+
+        if (!handle.url) {
+          handle.release()
+          commitUrlWallpaperPreview(isLocalWallpaper(url) ? '' : url, null)
+          return
+        }
+
+        commitUrlWallpaperPreview(
+          handle.url,
+          handle.release,
+          handle.isObjectUrl ? handle.fallbackUrl : '',
+        )
+      })
+      .catch(() => {
+        if (!aborted) commitUrlWallpaperPreview(isLocalWallpaper(url) ? '' : url, null)
+      })
+  },
+  { immediate: true },
+)
+
+// 按需加载并托管本地壁纸缩略图的 Blob URL，切换或卸载时自动释放。
+const localWallpaperDisplayUrl = ref('')
+let localPreviewRelease: (() => void) | null = null
+let localPreviewFallback = ''
+
+function commitLocalWallpaperPreview(
+  nextUrl: string,
+  nextRelease: (() => void) | null,
+  nextFallback = '',
+) {
+  const previousRelease = localPreviewRelease
+  localPreviewRelease = nextRelease
+  localPreviewFallback = nextFallback
+  localWallpaperDisplayUrl.value = nextUrl
+  if (previousRelease && previousRelease !== nextRelease) {
+    previousRelease()
+  }
+}
+
+function handleLocalWallpaperPreviewLoad() {
+  localPreviewFallback = ''
+}
+
+function handleLocalWallpaperPreviewError() {
+  if (!localPreviewFallback) return
+  const fallbackUrl = localPreviewFallback
+  commitLocalWallpaperPreview(fallbackUrl, null, '')
+}
+
+const activeLocalWallpaperUrl = computed(() => activeLocalWallpaper.value?.url || '')
+const activeLocalWallpaperAvailable = computed(() => {
+  const id = extractWallpaperId(activeLocalWallpaperUrl.value)
+  if (!id || !localIndexReady.value) return true
+  return hasLocalWallpaper(id)
+})
+
+watch(
+  [activeLocalWallpaperUrl, activeLocalWallpaperAvailable, isPreviewActive],
+  ([url, isAvailable, active], _oldValue, onCleanup) => {
+    let aborted = false
+    onCleanup(() => {
+      aborted = true
+    })
+
+    if (!active || !url || !isAvailable) {
+      commitLocalWallpaperPreview('', null)
+      return
+    }
+
+    void acquireWallpaperSource(url, 0)
+      .then((handle) => {
+        if (aborted) {
+          handle.release()
+          return
+        }
+
+        if (!handle.url) {
+          handle.release()
+          commitLocalWallpaperPreview(isLocalWallpaper(url) ? '' : url, null)
+          return
+        }
+
+        commitLocalWallpaperPreview(
+          handle.url,
+          handle.release,
+          handle.isObjectUrl ? handle.fallbackUrl : '',
+        )
+      })
+      .catch(() => {
+        if (!aborted) commitLocalWallpaperPreview(isLocalWallpaper(url) ? '' : url, null)
+      })
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  commitUrlWallpaperPreview('', null)
+  commitLocalWallpaperPreview('', null)
 })
 
 // 检查是否为本地壁纸URL
@@ -143,13 +390,12 @@ function isLocalWallpaperIdReferencedElsewhere(
 ): boolean {
   const expectedUrl = `local-wallpaper:${id}`
   const usedByOtherSlot = LOCAL_WALLPAPER_SLOT_KEYS.some(
-    slotKey => slotKey !== excludeSlotKey && localSettings.value[slotKey]?.id === id,
+    (slotKey) => slotKey !== excludeSlotKey && localSettings.value[slotKey]?.id === id,
   )
-  if (usedByOtherSlot)
-    return true
+  if (usedByOtherSlot) return true
 
   return WALLPAPER_SETTING_KEYS.some(
-    settingKey => settingKey !== excludeSettingKey && settings.value[settingKey] === expectedUrl,
+    (settingKey) => settingKey !== excludeSettingKey && settings.value[settingKey] === expectedUrl,
   )
 }
 
@@ -162,37 +408,58 @@ function setWallpaperForKey(settingKey: WallpaperSettingKey, url: string) {
   if (affectsGlobal) {
     const hasActiveGlobal = hasAnyActiveGlobalWallpaper()
     // 首次设置全局壁纸时自动开启遮罩，防止文字难以辨认；全部清空后关闭遮罩。
-    if (!hadActiveGlobal && hasActiveGlobal)
-      settings.value.enableWallpaperMasking = true
-    else if (!hasActiveGlobal)
-      settings.value.enableWallpaperMasking = false
+    if (!hadActiveGlobal && hasActiveGlobal) settings.value.enableWallpaperMasking = true
+    else if (!hasActiveGlobal) settings.value.enableWallpaperMasking = false
   }
 }
 
 function changeWallpaperType(type: WallpaperMode) {
   if (isGlobal.value) {
-    if (isEditingDark.value)
-      settings.value.darkModeWallpaperMode = type
-    else
-      settings.value.wallpaperMode = type
-  }
-  else {
-    if (isEditingDark.value)
-      settings.value.searchPageDarkModeWallpaperMode = type
-    else
-      settings.value.searchPageWallpaperMode = type
+    if (isEditingDark.value) settings.value.darkModeWallpaperMode = type
+    else settings.value.wallpaperMode = type
+  } else {
+    if (isEditingDark.value) settings.value.searchPageDarkModeWallpaperMode = type
+    else settings.value.searchPageWallpaperMode = type
   }
 
   // Set the active wallpaper to empty if it's a locally uploaded wallpaper to prevent the `QUOTA_BYTES quota exceeded` error
   if (type === 'byUrl') {
     const activeUrl = settings.value[activeWallpaperKey.value]
-    if (activeUrl.startsWith('data:image/') || isLocalWallpaper(activeUrl))
-      changeWallpaper('')
+    if (activeUrl.startsWith('data:image/') || isLocalWallpaper(activeUrl)) changeWallpaper('')
   }
 }
 
 function changeWallpaper(url: string) {
-  setWallpaperForKey(activeWallpaperKey.value, url)
+  const targetSettingKey = activeWallpaperKey.value
+  const targetSlotKey = activeLocalSlotKey.value
+  if (isWallpaperDataUrl(url)) {
+    const preferredIds = LOCAL_WALLPAPER_SLOT_KEYS.map(
+      (slotKey) => localSettings.value[slotKey]?.id,
+    ).filter((id): id is string => Boolean(id))
+    void storeLocalWallpaperDataUrl(url, targetSettingKey, { preferredIds }).then(
+      async (storedRef) => {
+        if (!storedRef) return
+
+        const localWallpaperUrl = `local-wallpaper:${storedRef.id}`
+        setWallpaperForKey(targetSettingKey, localWallpaperUrl)
+
+        await localSettingsReady
+        const currentSlot = localSettings.value[targetSlotKey]
+        if (
+          !currentSlot?.url ||
+          (!currentSlot.isLocal && currentSlot.url === url) ||
+          (currentSlot.isLocal && currentSlot.id && !hasLocalWallpaper(currentSlot.id))
+        ) {
+          localSettings.value[targetSlotKey] = {
+            ...storedRef,
+            url: localWallpaperUrl,
+          }
+        }
+      },
+    )
+    return
+  }
+  setWallpaperForKey(targetSettingKey, url)
 }
 
 function fileToBase64(inputFile: File) {
@@ -200,7 +467,7 @@ function fileToBase64(inputFile: File) {
     const reader = new FileReader()
     reader.readAsDataURL(inputFile)
     reader.onload = () => resolve(reader.result)
-    reader.onerror = error => reject(error)
+    reader.onerror = (error) => reject(error)
   })
 }
 
@@ -210,17 +477,14 @@ function triggerUploadWallpaper() {
 
 function handleLocalWallpaperClick() {
   const localWallpaperUrl = activeLocalWallpaper.value?.url
-  if (localWallpaperUrl)
-    changeWallpaper(localWallpaperUrl)
-  else
-    triggerUploadWallpaper()
+  if (localWallpaperUrl) changeWallpaper(localWallpaperUrl)
+  else triggerUploadWallpaper()
 }
 
 async function handleUploadWallpaper(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
-  if (!file)
-    return
+  if (!file) return
   input.value = ''
 
   const targetSlotKey = activeLocalSlotKey.value
@@ -229,13 +493,19 @@ async function handleUploadWallpaper(e: Event) {
   compressAndResizeImage(file, 2560, 1440, 0.9, async (compressedFile: File) => {
     try {
       // 转换为base64
-      const base64 = await fileToBase64(compressedFile) as string
+      const base64 = (await fileToBase64(compressedFile)) as string
 
       const previousWallpaper = localSettings.value[targetSlotKey]
-      const previousId = previousWallpaper?.isLocal && previousWallpaper.id
-        && !isLocalWallpaperIdReferencedElsewhere(previousWallpaper.id, targetSlotKey, targetSettingKey)
-        ? previousWallpaper.id
-        : undefined
+      const previousId =
+        previousWallpaper?.isLocal &&
+        previousWallpaper.id &&
+        !isLocalWallpaperIdReferencedElsewhere(
+          previousWallpaper.id,
+          targetSlotKey,
+          targetSettingKey,
+        )
+          ? previousWallpaper.id
+          : undefined
 
       // 保留仍被其他主题或页面使用的旧图，其余情况在同一次写入中替换。
       const localWallpaperRef = await replaceLocalWallpaper(previousId, compressedFile, base64)
@@ -247,18 +517,14 @@ async function handleUploadWallpaper(e: Event) {
         ...localWallpaperRef,
         url: localWallpaperUrl, // 使用标识符而不是base64
       }
-    }
-    catch (error: any) {
+    } catch (error: any) {
       if (error?.code === 'ERR_WALLPAPER_TOO_LARGE') {
         toast.error(t('settings.wallpaper_too_large'))
-      }
-      else if (error?.code === 'ERR_WALLPAPER_QUOTA_RISK') {
+      } else if (error?.code === 'ERR_WALLPAPER_QUOTA_RISK') {
         toast.error(t('settings.wallpaper_quota_risk'))
-      }
-      else if (error?.code === 'ERR_STORAGE_QUOTA') {
+      } else if (error?.code === 'ERR_STORAGE_QUOTA') {
         toast.error(t('settings.wallpaper_storage_quota'))
-      }
-      else {
+      } else {
         toast.error(t('settings.wallpaper_upload_failed'))
         console.error('上传壁纸失败:', error)
       }
@@ -270,19 +536,19 @@ async function handleRemoveCustomWallpaper() {
   const slotKey = activeLocalSlotKey.value
   const settingKey = activeWallpaperKey.value
   const removedWallpaper = localSettings.value[slotKey]
-  if (!removedWallpaper)
-    return
+  if (!removedWallpaper) return
 
   const removedId = removedWallpaper.isLocal ? removedWallpaper.id : undefined
-  const deleteStoredWallpaper = removedId
-    && !LOCAL_WALLPAPER_SLOT_KEYS.some(
-      otherSlotKey => otherSlotKey !== slotKey && localSettings.value[otherSlotKey]?.id === removedId,
+  const deleteStoredWallpaper =
+    removedId &&
+    !LOCAL_WALLPAPER_SLOT_KEYS.some(
+      (otherSlotKey) =>
+        otherSlotKey !== slotKey && localSettings.value[otherSlotKey]?.id === removedId,
     )
   if (deleteStoredWallpaper) {
     try {
       await removeLocalWallpaper(removedId)
-    }
-    catch (error) {
+    } catch (error) {
       toast.error(t('settings.wallpaper_remove_failed'))
       console.error('删除壁纸失败:', error)
       return
@@ -291,16 +557,20 @@ async function handleRemoveCustomWallpaper() {
 
   localSettings.value[slotKey] = null
   for (const key of deleteStoredWallpaper ? WALLPAPER_SETTING_KEYS : [settingKey]) {
-    if (settings.value[key] === removedWallpaper.url)
-      setWallpaperForKey(key, '')
+    if (settings.value[key] === removedWallpaper.url) setWallpaperForKey(key, '')
   }
 }
 
 // 检查本地壁纸是否有效，如果无效则清理
 async function validateLocalWallpaper() {
-  const [, wallpapersLoaded] = await Promise.all([localSettingsReady, localWallpapersLoaded])
-  if (!wallpapersLoaded)
-    return
+  const [, , wallpapersLoaded] = await Promise.all([
+    settingsReady,
+    localSettingsReady,
+    localWallpapersIndexLoaded,
+  ])
+  if (!wallpapersLoaded) return
+
+  await waitForInlineWallpaperMigration()
 
   for (const slotKey of LOCAL_WALLPAPER_SLOT_KEYS) {
     const localWallpaper = localSettings.value[slotKey]
@@ -325,7 +595,11 @@ onMounted(() => {
 
 <template>
   <SettingsItemGroup :title="$t('settings.group_wallpaper')">
-    <SettingsItem v-if="!isGlobal" :title="$t('settings.individually_set_search_page_wallpaper')" right-width="auto">
+    <SettingsItem
+      v-if="!isGlobal"
+      :title="$t('settings.individually_set_search_page_wallpaper')"
+      right-width="auto"
+    >
       <template #desc>
         <span class="bew-warning-text">{{ $t('common.performance_impact_warn') }}</span>
       </template>
@@ -377,7 +651,11 @@ onMounted(() => {
         </div>
       </SettingsItem>
 
-      <SettingsItem :title="$t('settings.wallpaper_mode')" :desc="$t('settings.wallpaper_mode_desc')" right-width="auto">
+      <SettingsItem
+        :title="$t('settings.wallpaper_mode')"
+        :desc="$t('settings.wallpaper_mode_desc')"
+        right-width="auto"
+      >
         <Select
           v-model="wallpaperMode"
           :aria-label="$t('settings.wallpaper_mode')"
@@ -391,86 +669,124 @@ onMounted(() => {
           <div grid="~ xl:cols-5 lg:cols-4 cols-3 gap-4">
             <picture
               class="bew-settings-option--lift"
-              aspect-video bg="$bew-fill-1" rounded="$bew-radius" overflow-hidden
-              un-border="4 transparent" cursor-pointer
-              grid place-items-center
+              aspect-video
+              bg="$bew-fill-1"
+              rounded="$bew-radius"
+              overflow-hidden
+              un-border="4 transparent"
+              cursor-pointer
+              grid
+              place-items-center
               :class="{ 'selected-wallpaper': currentWallpaper === '' }"
               @click="changeWallpaper('')"
             >
               <div i-tabler:photo-off text="size-$bew-icon-size-xl $bew-text-3" />
             </picture>
 
-            <Tooltip v-for="item in WALLPAPERS" :key="item.url" placement="top" :content="item.name" aspect-video>
+            <Tooltip
+              v-for="item in WALLPAPERS"
+              :key="item.url"
+              placement="top"
+              :content="item.name"
+              aspect-video
+            >
               <picture
                 class="bew-settings-option--lift"
-                aspect-video bg="$bew-fill-1" rounded="$bew-radius" overflow-hidden
-                un-border="4 transparent" w-full
+                aspect-video
+                bg="$bew-fill-1"
+                rounded="$bew-radius"
+                overflow-hidden
+                un-border="4 transparent"
+                w-full
                 :class="{ 'selected-wallpaper': currentWallpaper === item.url }"
                 @click="changeWallpaper(item.url)"
               >
                 <img
                   :src="item.thumbnail || item.url"
                   :alt="item.name"
-                  w-full h-full object-cover
+                  w-full
+                  h-full
+                  object-cover
                   class="img-no-error"
-                >
+                />
               </picture>
             </Tooltip>
 
             <Tooltip placement="top" :content="activeLocalWallpaper?.name || ''" aspect-video>
               <!-- Upload wallpaper input -->
               <input
-                ref="uploadWallpaperRef" type="file" accept="image/*"
+                ref="uploadWallpaperRef"
+                type="file"
+                accept="image/*"
                 hidden
                 @change="handleUploadWallpaper"
-              >
+              />
 
               <picture
                 class="group bew-settings-option--lift"
-                :class="{ 'selected-wallpaper': !!activeLocalWallpaper?.url && currentWallpaper === activeLocalWallpaper.url }"
-                aspect-video bg="$bew-fill-1" rounded="$bew-radius" overflow-hidden
-                un-border="4 transparent" w-full
+                :class="{
+                  'selected-wallpaper':
+                    !!activeLocalWallpaper?.url && currentWallpaper === activeLocalWallpaper.url,
+                }"
+                aspect-video
+                bg="$bew-fill-1"
+                rounded="$bew-radius"
+                overflow-hidden
+                un-border="4 transparent"
+                w-full
                 flex="~ items-center justify-center"
                 @click="handleLocalWallpaperClick"
               >
                 <div
                   v-if="activeLocalWallpaper"
-                  class="opacity-0 group-hover:opacity-100" duration-300
-                  pos="absolute top-1 right-1" z-1 flex="~ gap-1"
-                  :style="{ fontSize: 'var(--bew-font-size-control)', lineHeight: 'var(--bew-line-height-control)' }"
+                  class="opacity-0 group-hover:opacity-100"
+                  duration-300
+                  pos="absolute top-1 right-1"
+                  z-1
+                  flex="~ gap-1"
+                  :style="{
+                    fontSize: 'var(--bew-font-size-control)',
+                    lineHeight: 'var(--bew-line-height-control)',
+                  }"
                 >
                   <button
-                    style="backdrop-filter: var(--bew-filter-glass-1);"
-                    bg="$bew-content" rounded-full w-28px h-28px
-                    grid place-items-center
+                    style="backdrop-filter: var(--bew-filter-glass-1)"
+                    bg="$bew-content"
+                    rounded-full
+                    w-28px
+                    h-28px
+                    grid
+                    place-items-center
                     @click.stop="triggerUploadWallpaper"
                   >
                     <i i-mingcute:edit-2-line />
                   </button>
                   <button
-                    style="backdrop-filter: var(--bew-filter-glass-1);"
-                    bg="$bew-content" rounded-full w-28px h-28px
-                    grid place-items-center
+                    style="backdrop-filter: var(--bew-filter-glass-1)"
+                    bg="$bew-content"
+                    rounded-full
+                    w-28px
+                    h-28px
+                    grid
+                    place-items-center
                     @click.stop="handleRemoveCustomWallpaper"
                   >
                     <i i-mingcute:delete-2-line />
                   </button>
                 </div>
-                <div
-                  v-if="!activeLocalWallpaper"
-                  absolute w-full h-full grid place-items-center
-                >
-                  <div
-                    i-tabler:photo-up
-                    text="size-$bew-icon-size-xl $bew-text-3"
-                  />
+                <div v-if="!activeLocalWallpaper" absolute w-full h-full grid place-items-center>
+                  <div i-tabler:photo-up text="size-$bew-icon-size-xl $bew-text-3" />
                 </div>
                 <img
-                  v-else
-                  :src="localWallpaperDisplayUrl || activeLocalWallpaper.url"
+                  v-else-if="localWallpaperDisplayUrl"
+                  :src="localWallpaperDisplayUrl"
                   :alt="activeLocalWallpaper.name"
-                  w-full h-full object-cover
-                >
+                  w-full
+                  h-full
+                  object-cover
+                  @load="handleLocalWallpaperPreviewLoad"
+                  @error="handleLocalWallpaperPreviewError"
+                />
               </picture>
             </Tooltip>
           </div>
@@ -480,17 +796,32 @@ onMounted(() => {
         <template #bottom>
           <div flex items-center gap-4>
             <picture
-              aspect-video bg="$bew-fill-1" rounded="$bew-radius" overflow-hidden
-              un-border="4 transparent" cursor-pointer shrink-0
+              aspect-video
+              bg="$bew-fill-1"
+              rounded="$bew-radius"
+              overflow-hidden
+              un-border="4 transparent"
+              cursor-pointer
+              shrink-0
               w="xl:1/5 lg:1/4 md:1/3"
             >
               <img
-                v-if="currentWallpaper"
-                :key="currentWallpaper"
-                :src="currentWallpaper" alt="" loading="lazy"
-                w-full h-full object-cover
-                onerror="this.style.display='none'; this.onerror=null;"
-              >
+                v-if="
+                  resolvedUrlWallpaperPreview ||
+                  (!isLocalWallpaper(currentWallpaper) &&
+                    !currentWallpaper.startsWith('data:') &&
+                    currentWallpaper)
+                "
+                :key="resolvedUrlWallpaperPreview || currentWallpaper"
+                :src="resolvedUrlWallpaperPreview || currentWallpaper"
+                alt=""
+                loading="lazy"
+                w-full
+                h-full
+                object-cover
+                @load="handleUrlWallpaperPreviewLoad"
+                @error="handleUrlWallpaperPreviewError"
+              />
             </picture>
             <div>
               <Input v-model="currentWallpaper" w-full />
@@ -507,32 +838,22 @@ onMounted(() => {
         <template #desc>
           {{ $t('settings.wallpaper_cache_time_desc') }}
         </template>
-        <Input
-          v-if="isGlobal"
-          v-model="settings.wallpaperCacheTime"
-          type="number"
-          :min="0"
-          :max="168"
-          placeholder="0"
-          w-100px
-        >
-          <template #suffix>
-            <span text="sm $bew-text-2">h</span>
-          </template>
-        </Input>
-        <Input
-          v-else
-          v-model="settings.searchPageWallpaperCacheTime"
-          type="number"
-          :min="0"
-          :max="168"
-          placeholder="0"
-          w-100px
-        >
-          <template #suffix>
-            <span text="sm $bew-text-2">h</span>
-          </template>
-        </Input>
+        <div flex items-center gap-2>
+          <Select v-model="wallpaperCacheMode" :options="wallpaperCacheModeOptions" w="140px" />
+          <Input
+            v-if="wallpaperCacheMode === 'custom'"
+            v-model="wallpaperCacheHours"
+            type="number"
+            :min="1"
+            :max="168"
+            placeholder="24"
+            w-100px
+          >
+            <template #suffix>
+              <span text="sm $bew-text-2">h</span>
+            </template>
+          </Input>
+        </div>
       </SettingsItem>
 
       <SettingsItem :title="$t('settings.enable_wallpaper_masking')" right-width="auto">
@@ -543,16 +864,48 @@ onMounted(() => {
         <Radio v-if="isGlobal" v-model="settings.enableWallpaperMasking" />
         <Radio v-else v-model="settings.searchPageEnableWallpaperMasking" />
       </SettingsItem>
-      <SettingsItem v-if="isGlobal ? settings.enableWallpaperMasking : settings.searchPageEnableWallpaperMasking" :title="$t('settings.wallpaper_mask_opacity')" right-width="auto">
+      <SettingsItem
+        v-if="
+          isGlobal ? settings.enableWallpaperMasking : settings.searchPageEnableWallpaperMasking
+        "
+        :title="$t('settings.wallpaper_mask_opacity')"
+        right-width="auto"
+      >
         <div class="slider-control">
-          <Slider v-if="isGlobal" v-model="settings.wallpaperMaskOpacity" :label="`${settings.wallpaperMaskOpacity}%`" />
-          <Slider v-else v-model="settings.searchPageWallpaperMaskOpacity" :label="`${settings.searchPageWallpaperMaskOpacity}%`" />
+          <Slider
+            v-if="isGlobal"
+            v-model="settings.wallpaperMaskOpacity"
+            :label="`${settings.wallpaperMaskOpacity}%`"
+          />
+          <Slider
+            v-else
+            v-model="settings.searchPageWallpaperMaskOpacity"
+            :label="`${settings.searchPageWallpaperMaskOpacity}%`"
+          />
         </div>
       </SettingsItem>
-      <SettingsItem v-if="isGlobal ? settings.enableWallpaperMasking : settings.searchPageEnableWallpaperMasking" :title="$t('settings.wallpaper_blur_intensity')" right-width="auto">
+      <SettingsItem
+        v-if="
+          isGlobal ? settings.enableWallpaperMasking : settings.searchPageEnableWallpaperMasking
+        "
+        :title="$t('settings.wallpaper_blur_intensity')"
+        right-width="auto"
+      >
         <div class="slider-control">
-          <Slider v-if="isGlobal" v-model="settings.wallpaperBlurIntensity" :min="0" :max="60" :label="`${settings.wallpaperBlurIntensity}px`" />
-          <Slider v-else v-model="settings.searchPageWallpaperBlurIntensity" :min="0" :max="60" :label="`${settings.searchPageWallpaperBlurIntensity}px`" />
+          <Slider
+            v-if="isGlobal"
+            v-model="settings.wallpaperBlurIntensity"
+            :min="0"
+            :max="60"
+            :label="`${settings.wallpaperBlurIntensity}px`"
+          />
+          <Slider
+            v-else
+            v-model="settings.searchPageWallpaperBlurIntensity"
+            :min="0"
+            :max="60"
+            :label="`${settings.searchPageWallpaperBlurIntensity}px`"
+          />
         </div>
       </SettingsItem>
     </template>
@@ -561,7 +914,7 @@ onMounted(() => {
 
 <style lang="scss" scoped>
 .selected-wallpaper {
-  --uno: "border-$bew-theme-color-60";
+  --uno: 'border-$bew-theme-color-60';
 }
 
 .slider-control {

@@ -7,13 +7,35 @@ import { DEFAULT_SEARCH_BAR_CHARACTER } from '~/constants/imgs'
 import type { HomeSubPage } from '~/contentScripts/views/Home/types'
 import type { AppPage } from '~/enums/appEnums'
 import { VideoPageTopBarConfig } from '~/enums/appEnums'
-import type { AmbilightDiffusionMode, AmbilightDiffusionQuality } from '~/utils/ambilight/types'
+import type {
+  AmbilightDiffusionMode,
+  AmbilightDiffusionQuality,
+  AmbilightScope,
+} from '~/utils/ambilight/types'
+import type { CommentAiFilterDimension, CommentAiFilterDisplayMode } from '~/utils/commentAiFilter'
 import {
-  MOBILE_LIST_LAYOUT_BREAKPOINT,
-  normalizeListLayoutBreakpoint,
-} from '~/utils/gridLayout'
+  COMMENT_AI_FILTER_BATCH_SIZE_DEFAULT,
+  COMMENT_AI_FILTER_DEFAULT_DIMENSIONS,
+  normalizeCommentAiFilterBatchSize,
+  normalizeCommentAiFilterDimensions,
+  normalizeCommentAiFilterDisplayMode,
+} from '~/utils/commentAiFilter'
+import type { CommentStaticFilterPreset } from '~/utils/commentStaticFilter'
+import {
+  COMMENT_STATIC_FILTER_DEFAULT_PRESETS,
+  normalizeCommentStaticFilterPresets,
+} from '~/utils/commentStaticFilter'
+import { MOBILE_LIST_LAYOUT_BREAKPOINT, normalizeListLayoutBreakpoint } from '~/utils/gridLayout'
 import { normalizeKeyboardVolumeStep } from '~/utils/keyboardVolume'
-import { normalizePlaybackRateStep } from '~/utils/playbackRate'
+import {
+  hasLocalWallpaper,
+  isWallpaperDataUrl,
+  localWallpapersLoaded,
+  storeLocalWallpaperDataUrl,
+} from '~/utils/localWallpaper'
+import { isInIframe } from '~/utils/main'
+import { normalizePlaybackRate, normalizePlaybackRateStep } from '~/utils/playbackRate'
+import { normalizeVideoScreenshotSubfolder } from '~/utils/videoScreenshotDownload'
 import { normalizeWheelVolumeStep } from '~/utils/wheelVolume'
 
 export type { AppAuthTokens } from './appAuthStorage'
@@ -37,18 +59,14 @@ export interface MomentsPinnedUser {
 }
 
 /** Bewly 动态页横向栏右侧“固定 UP”名单；缓存用户资料以避免每次进入页面重复请求。 */
-export const momentsPinnedUsers = useStorageLocal<MomentsPinnedUser[]>(
-  'momentsPinnedUsers',
-  [],
-  { writeDefaults: false },
-)
+export const momentsPinnedUsers = useStorageLocal<MomentsPinnedUser[]>('momentsPinnedUsers', [], {
+  writeDefaults: false,
+})
 
-/** 动态卡片评论区上次选择的排序（0 最新，1 最热）；新展开的评论区沿用该排序。 */
-export const momentCommentSort = useStorageLocal<0 | 1>(
-  'momentCommentSort',
-  0,
-  { writeDefaults: false },
-)
+/** 动态卡片评论区上次选择的排序（0 最新，1 最热）；默认对齐 B 站原生按热度排序，新展开的评论区沿用该排序。 */
+export const momentCommentSort = useStorageLocal<0 | 1>('momentCommentSort', 1, {
+  writeDefaults: false,
+})
 
 export const FROSTED_GLASS_BLUR_MIN_PX = 1
 export const FROSTED_GLASS_BLUR_MAX_PX = 20
@@ -60,8 +78,7 @@ export const COMMENT_REPLY_TREE_CONTAINER_DEFAULT_HEIGHT = 480
 
 export function normalizeCommentReplyTreeContainerHeight(value: unknown): number {
   const height = Number(value)
-  if (!Number.isFinite(height))
-    return COMMENT_REPLY_TREE_CONTAINER_DEFAULT_HEIGHT
+  if (!Number.isFinite(height)) return COMMENT_REPLY_TREE_CONTAINER_DEFAULT_HEIGHT
 
   return Math.min(
     COMMENT_REPLY_TREE_CONTAINER_MAX_HEIGHT,
@@ -113,6 +130,7 @@ export interface ShortcutsSettings {
 
   // 视频页快捷键
   toggleFollow?: BaseShortcutSetting // Shift+F (默认禁用)
+  quickFavorite?: BaseShortcutSetting // Shift+E (默认禁用)
 }
 
 export type VideoCardFontSizeSetting = 'xs' | 'sm' | 'base' | 'lg'
@@ -123,12 +141,17 @@ export const VIDEO_CARD_COVER_RATIO_STEP = 5
 
 export function normalizeVideoCardCoverRatio(value: unknown, fallback: number): number {
   const ratio = Number(value)
-  if (!Number.isFinite(ratio))
-    return fallback
+  if (!Number.isFinite(ratio)) return fallback
 
-  const clampedRatio = Math.min(VIDEO_CARD_COVER_RATIO_MAX, Math.max(VIDEO_CARD_COVER_RATIO_MIN, ratio))
-  return VIDEO_CARD_COVER_RATIO_MIN
-    + Math.round((clampedRatio - VIDEO_CARD_COVER_RATIO_MIN) / VIDEO_CARD_COVER_RATIO_STEP) * VIDEO_CARD_COVER_RATIO_STEP
+  const clampedRatio = Math.min(
+    VIDEO_CARD_COVER_RATIO_MAX,
+    Math.max(VIDEO_CARD_COVER_RATIO_MIN, ratio),
+  )
+  return (
+    VIDEO_CARD_COVER_RATIO_MIN +
+    Math.round((clampedRatio - VIDEO_CARD_COVER_RATIO_MIN) / VIDEO_CARD_COVER_RATIO_STEP) *
+      VIDEO_CARD_COVER_RATIO_STEP
+  )
 }
 
 export type TabsPosition = 'left' | 'center'
@@ -144,16 +167,20 @@ export const OTHER_PAGE_TOP_BAR_CONFIGS: OtherPageTopBarConfig[] = [
 ]
 // 旧版三档（default/transparent/frostedGlass）沿用 v1.5.x 的遮罩结构与色调判定；
 // 实验三档（exp 前缀）走余弦渐变遮罩管线。
-export type TopBarStyle
-  = | 'default'
-    | 'transparent'
-    | 'frostedGlass'
-    | 'expDefault'
-    | 'expTransparent'
-    | 'expFrostedGlass'
+export type TopBarStyle =
+  | 'default'
+  | 'transparent'
+  | 'frostedGlass'
+  | 'expDefault'
+  | 'expTransparent'
+  | 'expFrostedGlass'
 
 /** 实验性顶栏样式集合：渲染走余弦渐变管线 */
-export const experimentalTopBarStyles: TopBarStyle[] = ['expDefault', 'expTransparent', 'expFrostedGlass']
+export const experimentalTopBarStyles: TopBarStyle[] = [
+  'expDefault',
+  'expTransparent',
+  'expFrostedGlass',
+]
 export type AutoPlayMode = 'default' | 'autoPlay' | 'autoPlayWithRecommend' | 'pauseAtEnd' | 'loop'
 export type RandomPlayOrder = 'sequential' | 'reverse' | 'random'
 export type DefaultCustomPlayOrder = RandomPlayOrder
@@ -165,18 +192,85 @@ export type CollectedSeasonPlayAllMode = 'beginning' | 'latest' | 'lastWatched'
 export type DefaultVideoPlayerMode = 'default' | 'webFullscreen' | 'widescreen' | 'bewlyWidescreen'
 export type VideoPlayerScrollMode = 'sendingBar' | 'playerCenter'
 export type BewlyWidescreenSidebarPosition = 'left' | 'right'
-export type BewlyWidescreenSidebarPriority = 'video' | 'sidebar'
+export type BewlyWidescreenSidebarPriority = 'video' | 'sidebar' | 'hidden'
+export type BewlyWidescreenTabPriorityItem =
+  | 'cheesePlaylist'
+  | 'bangumiPlaylist'
+  | 'comment'
+  | 'danmaku'
+  | 'playlist'
+  | 'recommend'
+export const DEFAULT_BEWLY_WIDESCREEN_TAB_PRIORITY: readonly BewlyWidescreenTabPriorityItem[] = [
+  'cheesePlaylist',
+  'comment',
+  'danmaku',
+  'playlist',
+  'bangumiPlaylist',
+  'recommend',
+]
+
+export function normalizeBewlyWidescreenTabPriority(
+  value: unknown,
+): BewlyWidescreenTabPriorityItem[] {
+  const validSet = new Set<BewlyWidescreenTabPriorityItem>(DEFAULT_BEWLY_WIDESCREEN_TAB_PRIORITY)
+  const normalized: BewlyWidescreenTabPriorityItem[] = []
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (
+        typeof item === 'string' &&
+        validSet.has(item as BewlyWidescreenTabPriorityItem) &&
+        !normalized.includes(item as BewlyWidescreenTabPriorityItem)
+      ) {
+        normalized.push(item as BewlyWidescreenTabPriorityItem)
+      }
+    }
+  }
+  for (const fallback of DEFAULT_BEWLY_WIDESCREEN_TAB_PRIORITY) {
+    if (!normalized.includes(fallback)) normalized.push(fallback)
+  }
+  return normalized
+}
+
+export function normalizeBewlyWidescreenDisabledTabs(
+  value: unknown,
+): BewlyWidescreenTabPriorityItem[] {
+  const validSet = new Set<BewlyWidescreenTabPriorityItem>(DEFAULT_BEWLY_WIDESCREEN_TAB_PRIORITY)
+  const normalized: BewlyWidescreenTabPriorityItem[] = []
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (
+        typeof item === 'string' &&
+        validSet.has(item as BewlyWidescreenTabPriorityItem) &&
+        !normalized.includes(item as BewlyWidescreenTabPriorityItem)
+      ) {
+        normalized.push(item as BewlyWidescreenTabPriorityItem)
+      }
+    }
+  }
+  return normalized
+}
 export type PlayerDefaultState = 'system' | 'remember' | 'on' | 'off'
 export type VideoAspectRatio = '0:0' | '4:3' | '16:9'
 export type VideoPlayerModeOverride = DefaultVideoPlayerMode | 'inherit'
-export type VideoPlayerModeContext = 'multipart' | 'collection' | 'bangumi' | 'watchLater' | 'playlist' | 'momentsDialog'
+export type VideoPlayerModeContext =
+  | 'multipart'
+  | 'collection'
+  | 'bangumi'
+  | 'watchLater'
+  | 'playlist'
+  | 'momentsDialog'
 export type VideoPlayerModeOverrides = Record<VideoPlayerModeContext, VideoPlayerModeOverride>
 export type RecommendationMode = 'web' | 'app' | 'webNoCookie'
 /** App 推荐的列模式，对应接口 column 参数：single 为 1（带头像与发布时间），double 为 2 */
 export type AppRecommendationColumn = 'single' | 'double'
 /** 推荐模式在界面上的四个选项，App 单列 / 双列对应 recommendationMode 为 app 时的两种列模式 */
 export type RecommendationModeOption = 'web' | 'webNoCookie' | 'appSingle' | 'appDouble'
-export const RECOMMENDATION_MODE_OPTIONS: readonly RecommendationModeOption[] = ['web', 'webNoCookie', 'appSingle', 'appDouble']
+export const RECOMMENDATION_MODE_OPTIONS: readonly RecommendationModeOption[] = [
+  'web',
+  'webNoCookie',
+  'appSingle',
+  'appDouble',
+]
 /** 快速切换按钮组至少显示的选项数 */
 export const MIN_RECOMMENDATION_MODE_SWITCHER_OPTIONS = 2
 /**
@@ -189,6 +283,7 @@ export type CommentReplyTreeMode = 'lineCollapseMain' | 'lineKeepMain' | 'indent
 export type CommentReplyPaginationMode = 'loadMore' | 'pagination'
 export type MomentsCardOpenMode = 'dialog' | 'newTab' | 'background'
 export type MomentsVideoCardOpenMode = MomentsCardOpenMode | 'inherit' | 'currentTab'
+export type VideoScreenshotAction = 'both' | 'copy' | 'download'
 
 // 本地存储配置接口（不同步到云端的配置）
 export interface LocalSettings {
@@ -257,19 +352,19 @@ export const videoCardContextMenuKeys = [
   'customizeMenu',
 ] as const
 
-export type VideoCardContextMenuKey = typeof videoCardContextMenuKeys[number]
+export type VideoCardContextMenuKey = (typeof videoCardContextMenuKeys)[number]
 
 export interface VideoCardContextMenuConfigItem {
   key: VideoCardContextMenuKey
   visible: boolean
 }
 
-export const defaultVideoCardContextMenuConfig: VideoCardContextMenuConfigItem[]
-  = videoCardContextMenuKeys.map(key => ({ key, visible: true }))
+export const defaultVideoCardContextMenuConfig: VideoCardContextMenuConfigItem[] =
+  videoCardContextMenuKeys.map((key) => ({ key, visible: true }))
 
 /** 是否还有可见的卡片操作；只剩「自定义菜单」时不显示更多按钮 */
 export function hasVisibleVideoCardMenuAction(config: VideoCardContextMenuConfigItem[]) {
-  return config.some(item => item.visible && item.key !== 'customizeMenu')
+  return config.some((item) => item.visible && item.key !== 'customizeMenu')
 }
 
 export interface FavoriteOrganizerUp {
@@ -296,6 +391,7 @@ export type AmbilightPreset = 'soft' | 'cinema' | 'vivid'
 
 export interface Settings {
   ambilightEnabled: boolean
+  ambilightScope: AmbilightScope
   ambilightPreset: AmbilightPreset
   ambilightDiffusion: AmbilightDiffusionMode
   ambilightDiffusionQuality: AmbilightDiffusionQuality
@@ -303,7 +399,7 @@ export interface Settings {
   ambilightDiffusionIterations: number
   ambilightDiffusionFeather: number
   ambilightStrength: number
-  ambilightSpread: number
+  ambilightRange: number
   ambilightSmoothing: number
   ambilightBlur: number
   ambilightSaturation: number
@@ -333,11 +429,24 @@ export interface Settings {
   adjustCommentImageHeight: boolean // 调整评论区图片高度以匹配实际比例
   hideCommentImageScrollbar: boolean // 评论区图片预览时隐藏页面滚动条
   imageViewerCloseAtBottom: boolean // 图片查看器的关闭按钮放在底部居中
+  enableCommentStaticFilter: boolean // 启用本地静态/正则评论过滤
+  commentStaticFilterDisplayMode: CommentAiFilterDisplayMode // 静态过滤命中评论展示方式
+  commentStaticFilterIncludeReplies: boolean // 静态过滤是否同时检测楼中楼子回复
+  commentStaticFilterPresets: CommentStaticFilterPreset[] // 启用的内置静态过滤规则
+  commentStaticFilterRules: string // 自定义关键词与正则屏蔽规则（每行一条）
+  enableCommentAiFilter: boolean // 启用 AI 评论质量过滤
+  commentAiFilterAutoScan: boolean // 自动批量检测页面新加载的评论
+  commentAiFilterDisplayMode: CommentAiFilterDisplayMode // 低质量评论展示方式
+  commentAiFilterIncludeReplies: boolean // 是否同时检测楼中楼子回复
+  commentAiFilterDimensions: CommentAiFilterDimension[] // 启用的低质量判定维度
+  commentAiFilterCustomPrompt: string // 附加筛选提示词
+  commentAiFilterBatchSize: number // 单批送审评论条数
   enlargeFavoriteDialog: boolean // 视频页收藏夹放大样式增强
   enableSidebarCoverBlur: boolean // 页面侧栏封面高斯渐变背景
   externalWatchLaterButton: boolean // 稍后再看按钮外置
   favoriteOrganizerFolders: FavoriteOrganizerFolder[] // 收藏夹整理：各目标收藏夹的规则组
   favoriteOrganizerSyncAfterTriple: boolean // 一键三连后按规则把视频同步到目标收藏夹
+  favoriteOrganizerAutoCheckDialog: boolean // 打开原生收藏弹窗时按规则自动勾选收藏夹
 
   // Grid 相关设置
   gridColumns: GridColumnsConfig
@@ -367,8 +476,19 @@ export interface Settings {
 
   // Link Opening Behavior
   videoCardLinkOpenMode: 'drawer' | 'dialog' | 'newTab' | 'currentTab' | 'background'
-  topBarLinkOpenMode: 'currentTab' | 'currentTabIfNotHomepage' | 'currentTabIfHomepage' | 'newTab' | 'background'
-  searchBarLinkOpenMode: 'currentTab' | 'currentTabIfNotHomepage' | 'currentTabIfHomepage' | 'newTab' | 'background'
+  topBarLinkOpenMode:
+    | 'currentTab'
+    | 'currentTabIfNotHomepage'
+    | 'currentTabIfHomepage'
+    | 'newTab'
+    | 'background'
+  searchBarLinkOpenMode:
+    | 'currentTab'
+    | 'currentTabIfNotHomepage'
+    | 'currentTabIfHomepage'
+    | 'currentTabIfNotVideoPage'
+    | 'newTab'
+    | 'background'
   closeDrawerWithoutPressingEscAgain: boolean
   showDrawerEscHint: boolean
 
@@ -411,7 +531,7 @@ export interface Settings {
   showBewlyOrBiliPageSwitcher: boolean
   showBewlyOrBiliPageSwitcherOnMorePages: boolean
   topBarLogoStyle: TopBarLogoStyle
-  topBarComponentsConfig: { key: string, visible: boolean, badgeType: 'number' | 'dot' | 'none' }[]
+  topBarComponentsConfig: { key: string; visible: boolean; badgeType: 'number' | 'dot' | 'none' }[]
   topBarPinnedChannels: string[]
   openNotificationsPageAsDrawer: boolean
   showReplyNotificationReminder: boolean
@@ -483,7 +603,12 @@ export interface Settings {
   autoHideDock: boolean
   halfHideDock: boolean
   dockPosition: 'left' | 'right' | 'bottom'
-  dockItemsConfig: { page: AppPage, visible: boolean, openInNewTab: boolean, useOriginalBiliPage: boolean }[]
+  dockItemsConfig: {
+    page: AppPage
+    visible: boolean
+    openInNewTab: boolean
+    useOriginalBiliPage: boolean
+  }[]
   enableDockGlowingEffect: boolean
   enableDockIconAnimation: boolean
   enableLightDarkModeSwitcherOnDock: boolean
@@ -500,7 +625,8 @@ export interface Settings {
   theme: 'light' | 'dark' | 'auto' | 'scheduled'
   themeScheduleStart: string
   themeScheduleEnd: string
-  videoPageDarkMode: boolean
+  videoPageFollowGlobalTheme: boolean
+  videoPageTheme: 'light' | 'dark'
   videoPageGlassStyle: boolean
   videoPageGlassStyleOverlay: boolean
   roundedVideoPlayer: boolean
@@ -516,7 +642,7 @@ export interface Settings {
   enableWallpaperMasking: boolean
   wallpaperMaskOpacity: number
   wallpaperBlurIntensity: number
-  wallpaperCacheTime: number // URL壁纸缓存时间(小时), 0表示不缓存
+  wallpaperCacheTime: number // URL壁纸缓存时间(小时), 0表示不缓存, -1表示永久缓存
 
   searchPageDarkenOnSearchFocus: boolean
   searchPageBlurredOnSearchFocus: boolean
@@ -533,7 +659,7 @@ export interface Settings {
   searchPageEnableWallpaperMasking: boolean
   searchPageWallpaperMaskOpacity: number
   searchPageWallpaperBlurIntensity: number
-  searchPageWallpaperCacheTime: number // URL壁纸缓存时间(小时), 0表示不缓存
+  searchPageWallpaperCacheTime: number // URL壁纸缓存时间(小时), 0表示不缓存, -1表示永久缓存
 
   // 热搜功能设置（统一在搜索框聚焦时显示）
   showHotSearchInTopBar: boolean
@@ -553,7 +679,7 @@ export interface Settings {
   recommendationMode: RecommendationMode
   appRecommendationColumn: AppRecommendationColumn
   showRecommendationModeSwitcher: boolean
-  recommendationModeSwitcherOptions: { mode: RecommendationModeOption, visible: boolean }[] // 推荐模式快速切换按钮组的选项顺序与可见性，至少 2 个可见
+  recommendationModeSwitcherOptions: { mode: RecommendationModeOption; visible: boolean }[] // 推荐模式快速切换按钮组的选项顺序与可见性，至少 2 个可见
   showImmersiveModeEntry: boolean // 首页个性推荐标签栏右侧显示沉浸式模式入口（沉浸式模式总开关）
   immersiveWheelSwitch: boolean // 沉浸式模式中在画面上滚动滚轮切换视频
   immersiveKeyboardSwitch: boolean // 沉浸式模式中 ↑↓ / W S / PageUp PageDown 切换视频（关闭后 ↑↓ 恢复播放器音量快捷键）
@@ -574,9 +700,9 @@ export interface Settings {
   enableFilterByDuration: boolean
   filterByDuration: number
   enableFilterByTitle: boolean
-  filterByTitle: { keyword: string, remark: string }[]
+  filterByTitle: { keyword: string; remark: string }[]
   enableFilterByUser: boolean
-  filterByUser: { keyword: string, remark: string }[]
+  filterByUser: { keyword: string; remark: string }[]
   enableFilterByPublishTime: boolean
   filterByPublishTime: number // 单位：天
 
@@ -584,10 +710,10 @@ export interface Settings {
   followingFilterChargingVideos: boolean // 过滤充电专属视频
   followingFilterDynamicVideos: boolean // 过滤动态视频
   useFollowingNewLayout: boolean
-  followingUploaderSort: 'updated' | 'group'
+  followingUploaderSort: 'updated' | 'group' | 'groupAggregate'
   collectedSeasonPlayAllMode: CollectedSeasonPlayAllMode // 订阅合集「播放全部」起播：开头 / 最新 / 上次观看
 
-  homePageTabVisibilityList: { page: HomeSubPage, visible: boolean }[]
+  homePageTabVisibilityList: { page: HomeSubPage; visible: boolean }[]
   homeTabsPosition: TabsPosition
   fixedHomeTabsOnHomePage: boolean
   enableVersionReminder: boolean
@@ -627,9 +753,11 @@ export interface Settings {
   // Video Player
   defaultVideoPlayerMode: DefaultVideoPlayerMode
   bewlyWidescreenSidebarPosition: BewlyWidescreenSidebarPosition
-  bewlyWidescreenSidebarPriority: BewlyWidescreenSidebarPriority // 兼容字段：video 自动收起侧栏，sidebar 完整显示侧栏
+  bewlyWidescreenSidebarPriority: BewlyWidescreenSidebarPriority // 兼容字段：video 自动收起侧栏，sidebar 始终显示侧栏，hidden 始终隐藏（悬停显示）
   bewlyWidescreenCenterVerticalVideo: boolean // 视频居中基准：false 侧栏外区域，true 整个浏览器窗口
   enableBewlyWidescreenSidebarResize: boolean // 允许手动调整 Bewly 宽屏侧栏宽度
+  bewlyWidescreenTabPriority: BewlyWidescreenTabPriorityItem[] // Bewly 宽屏侧栏标签优先级
+  bewlyWidescreenDisabledTabs: BewlyWidescreenTabPriorityItem[] // Bewly 宽屏侧栏禁用的标签类别
   defaultDanmakuState: PlayerDefaultState
   defaultCaptionState: PlayerDefaultState
   skipConciseDanmaku: boolean // 弹幕开关跳过 B 站灰度的“精简弹幕”档位
@@ -641,6 +769,9 @@ export interface Settings {
   showVerticalVideoZoomButton: boolean // 显示竖屏视频放大按钮
   showBewlyWidescreenButton: boolean // 显示播放器 Bewly 宽屏按钮
   showVideoScreenshotButton: boolean // 显示播放器截图按钮
+  videoScreenshotAction: VideoScreenshotAction // 截图后行为：复制并下载 / 仅复制 / 仅下载
+  videoScreenshotSubfolder: string // 截图保存子目录（相对于浏览器默认下载目录）
+  videoScreenshotSaveAs: boolean // 截图下载时每次询问保存位置
   showVideoPipButton: boolean // 显示播放器画中画按钮
 
   // 自动连播总开关
@@ -662,6 +793,8 @@ export interface Settings {
   // 倍速记忆设置
   rememberPlaybackRate: boolean // 启用倍速记忆功能
   savedPlaybackRate: number // 记住的倍速值 (0.25-5)
+  enableDefaultPlaybackRate: boolean // 启用进入视频时的默认倍速，默认关闭
+  defaultPlaybackRate: number // 默认倍速值 (0.25-5)
   playbackRateStep: number // 倍速快捷键每次调节的幅度 (0.01-1)
   customFullscreenWheelVolume: boolean // 全屏时接管滚轮音量调节
   fullscreenWheelVolumeStep: number // 全屏滚轮每格调节的音量 (1-50)
@@ -696,6 +829,7 @@ export const originalLocalSettings: LocalSettings = {
 
 export const originalSettings: Settings = {
   ambilightEnabled: false,
+  ambilightScope: 'page',
   ambilightPreset: 'cinema',
   ambilightDiffusion: 'gaussian',
   ambilightDiffusionQuality: 'medium',
@@ -703,7 +837,7 @@ export const originalSettings: Settings = {
   ambilightDiffusionIterations: 12,
   ambilightDiffusionFeather: 2,
   ambilightStrength: 80,
-  ambilightSpread: 100,
+  ambilightRange: 40,
   ambilightSmoothing: 65,
   ambilightBlur: 72,
   ambilightSaturation: 130,
@@ -730,11 +864,24 @@ export const originalSettings: Settings = {
   adjustCommentImageHeight: true, // 默认启用评论图片高度调整
   hideCommentImageScrollbar: false, // 默认不隐藏评论图片预览时的页面滚动条
   imageViewerCloseAtBottom: false, // 默认保留图片查看器顶部的关闭按钮
+  enableCommentStaticFilter: false, // 默认关闭静态评论过滤，由用户按需启用
+  commentStaticFilterDisplayMode: 'collapse', // 默认淡化折叠命中评论，支持切换为直接隐藏
+  commentStaticFilterIncludeReplies: true, // 默认同时检测楼中楼子回复
+  commentStaticFilterPresets: [...COMMENT_STATIC_FILTER_DEFAULT_PRESETS],
+  commentStaticFilterRules: '',
+  enableCommentAiFilter: false, // 默认关闭 AI 评论过滤，由用户按需启用
+  commentAiFilterAutoScan: true, // 启用后默认自动批量检测新加载评论
+  commentAiFilterDisplayMode: 'collapse', // 默认淡化折叠低质量评论，点击可展开
+  commentAiFilterIncludeReplies: true, // 默认同时检测楼中楼子回复
+  commentAiFilterDimensions: [...COMMENT_AI_FILTER_DEFAULT_DIMENSIONS],
+  commentAiFilterCustomPrompt: '',
+  commentAiFilterBatchSize: COMMENT_AI_FILTER_BATCH_SIZE_DEFAULT,
   enlargeFavoriteDialog: false, // 默认关闭收藏夹放大样式
   enableSidebarCoverBlur: true, // 默认启用页面侧栏封面高斯渐变背景
   externalWatchLaterButton: true, // 默认开启稍后再看按钮外置
   favoriteOrganizerFolders: [],
   favoriteOrganizerSyncAfterTriple: false,
+  favoriteOrganizerAutoCheckDialog: false,
 
   // Grid 相关默认设置
   gridColumns: { ...defaultGridColumns },
@@ -790,7 +937,7 @@ export const originalSettings: Settings = {
   showVideoCardWatchLater: true,
   showVideoCardMoreButton: true,
   showVideoWatchedBadge: false,
-  videoCardContextMenuConfig: defaultVideoCardContextMenuConfig.map(item => ({ ...item })),
+  videoCardContextMenuConfig: defaultVideoCardContextMenuConfig.map((item) => ({ ...item })),
 
   // Desktop & Dock
   otherPageTopBarConfig: VideoPageTopBarConfig.AlwaysShow,
@@ -886,7 +1033,8 @@ export const originalSettings: Settings = {
   theme: 'auto',
   themeScheduleStart: '06:00',
   themeScheduleEnd: '18:00',
-  videoPageDarkMode: false,
+  videoPageFollowGlobalTheme: true,
+  videoPageTheme: 'dark',
   videoPageGlassStyle: false,
   videoPageGlassStyleOverlay: true,
   roundedVideoPlayer: false,
@@ -939,7 +1087,10 @@ export const originalSettings: Settings = {
   recommendationMode: 'web',
   appRecommendationColumn: 'single',
   showRecommendationModeSwitcher: false,
-  recommendationModeSwitcherOptions: RECOMMENDATION_MODE_OPTIONS.map(mode => ({ mode, visible: true })),
+  recommendationModeSwitcherOptions: RECOMMENDATION_MODE_OPTIONS.map((mode) => ({
+    mode,
+    visible: true,
+  })),
   showImmersiveModeEntry: true,
   immersiveWheelSwitch: true,
   immersiveKeyboardSwitch: true,
@@ -1006,6 +1157,8 @@ export const originalSettings: Settings = {
   bewlyWidescreenSidebarPriority: 'video', // 默认根据可用空间自动收起侧栏
   bewlyWidescreenCenterVerticalVideo: false, // 默认在侧栏外区域居中
   enableBewlyWidescreenSidebarResize: false, // 默认使用自动布局
+  bewlyWidescreenTabPriority: [...DEFAULT_BEWLY_WIDESCREEN_TAB_PRIORITY],
+  bewlyWidescreenDisabledTabs: [],
   defaultDanmakuState: 'system',
   defaultCaptionState: 'system',
   skipConciseDanmaku: true,
@@ -1024,6 +1177,9 @@ export const originalSettings: Settings = {
   showVerticalVideoZoomButton: true, // 默认显示竖屏视频放大按钮
   showBewlyWidescreenButton: true, // 默认显示播放器 Bewly 宽屏按钮
   showVideoScreenshotButton: true, // 默认显示播放器截图按钮
+  videoScreenshotAction: 'both', // 默认复制并下载
+  videoScreenshotSubfolder: '', // 默认保存在浏览器下载根目录
+  videoScreenshotSaveAs: false, // 默认直接下载，不弹出保存对话框
   showVideoPipButton: true, // 默认显示播放器画中画按钮
 
   // 自动连播总开关
@@ -1068,11 +1224,14 @@ export const originalSettings: Settings = {
     clockTime: { key: 'H', enabled: true },
     homeRefresh: { key: 'R', enabled: true },
     toggleFollow: { key: 'Shift+F', enabled: false },
+    quickFavorite: { key: 'Shift+E', enabled: false },
   },
 
   // 倍速记忆设置
   rememberPlaybackRate: false, // 启用倍速记忆功能
   savedPlaybackRate: 1, // 记住的倍速值 (0.25-5)
+  enableDefaultPlaybackRate: false, // 启用默认倍速，默认关闭
+  defaultPlaybackRate: 1, // 默认倍速值 (0.25-5)
   playbackRateStep: 0.25,
   customFullscreenWheelVolume: false,
   fullscreenWheelVolumeStep: 5,
@@ -1101,6 +1260,45 @@ export const originalSettings: Settings = {
   minVideosForRandom: 5, // 启用随机播放的最小视频数量
 }
 
+const INLINE_WALLPAPER_SETTING_KEYS = [
+  'wallpaper',
+  'darkModeWallpaper',
+  'searchPageWallpaper',
+  'searchPageDarkModeWallpaper',
+] as const
+type InlineWallpaperSettingKey = (typeof INLINE_WALLPAPER_SETTING_KEYS)[number]
+
+const LOCAL_WALLPAPER_SLOT_KEYS = [
+  'locallyUploadedWallpaper',
+  'locallyUploadedDarkWallpaper',
+] as const
+type LocalWallpaperSlotKey = (typeof LOCAL_WALLPAPER_SLOT_KEYS)[number]
+
+function getLocalWallpaperSlotKey(key: InlineWallpaperSettingKey): LocalWallpaperSlotKey {
+  return key === 'darkModeWallpaper' || key === 'searchPageDarkModeWallpaper'
+    ? 'locallyUploadedDarkWallpaper'
+    : 'locallyUploadedWallpaper'
+}
+
+function hasLegacyInlineWallpaperSlot(value: LocalSettings): boolean {
+  return LOCAL_WALLPAPER_SLOT_KEYS.some((slotKey) => {
+    const slot = value[slotKey]
+    return Boolean(
+      slot && !slot.isLocal && typeof slot.url === 'string' && isWallpaperDataUrl(slot.url),
+    )
+  })
+}
+
+function shouldBackfillLocalWallpaperSlot(
+  slot: wallpaperItem | null | undefined,
+  migratedDataUrl: string,
+): boolean {
+  if (!slot?.url) return true
+  if (!slot.isLocal && slot.url === migratedDataUrl) return true
+  if (slot.isLocal && slot.id && !hasLocalWallpaper(slot.id)) return true
+  return false
+}
+
 // 本地存储配置（不会同步到云端）
 let resolveLocalSettingsReady: () => void = () => {}
 /** 本地配置首次读取结束后兑现；读取失败时值保持默认。 */
@@ -1110,22 +1308,121 @@ export const localSettingsReady = new Promise<void>((resolve) => {
 export const localSettings = useStorageLocal('localSettings', originalLocalSettings, {
   mergeDefaults: true,
   writeDefaults: false,
-  onReady: () => resolveLocalSettingsReady(),
+  onReady: (value) => {
+    resolveLocalSettingsReady()
+    if (hasLegacyInlineWallpaperSlot(value)) scheduleInlineWallpaperMigration()
+  },
 })
 
-function normalizeFavoriteOrganizerFolders(value: unknown): FavoriteOrganizerFolder[] {
-  if (!Array.isArray(value))
-    return []
+let legacyLocalSettingsMigrationPromise: Promise<void> = Promise.resolve()
+let inlineWallpaperMigrationPromise: Promise<void> | null = null
+let inlineWallpaperMigrationPending = false
 
-  const strings = (items: unknown) => Array.isArray(items)
-    ? items.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
-    : []
+async function runInlineWallpaperMigrationPass() {
+  const [, , wallpapersLoaded] = await Promise.all([
+    settingsReady,
+    localSettingsReady,
+    localWallpapersLoaded,
+    legacyLocalSettingsMigrationPromise,
+  ])
+  if (!wallpapersLoaded) return
+
+  const preferredIds: string[] = []
+  const collectPreferredId = (id: string | undefined) => {
+    if (id && !preferredIds.includes(id)) preferredIds.push(id)
+  }
+
+  for (const slotKey of LOCAL_WALLPAPER_SLOT_KEYS) {
+    const slot = localSettings.value[slotKey]
+    if (slot?.isLocal && slot.id) collectPreferredId(slot.id)
+  }
+
+  // 先迁移旧版 localSettings 中直接保存 data URL 的本地壁纸槽位，以保留原文件名并供 settings 复用。
+  for (const slotKey of LOCAL_WALLPAPER_SLOT_KEYS) {
+    const slot = localSettings.value[slotKey]
+    if (!slot || slot.isLocal || typeof slot.url !== 'string' || !isWallpaperDataUrl(slot.url))
+      continue
+
+    const storedRef = await storeLocalWallpaperDataUrl(slot.url, slot.name || slotKey, {
+      preferredIds,
+    })
+    if (!storedRef) continue
+
+    const localWallpaperUrl = `local-wallpaper:${storedRef.id}`
+    const latestSlot = localSettings.value[slotKey]
+    if (latestSlot && !latestSlot.isLocal && latestSlot.url === slot.url) {
+      localSettings.value[slotKey] = {
+        ...storedRef,
+        url: localWallpaperUrl,
+      }
+    }
+    collectPreferredId(storedRef.id)
+  }
+
+  // 再迁移残留在 settings 四个壁纸字段中的 data URL 到独立 localWallpapers 存储。
+  for (const key of INLINE_WALLPAPER_SETTING_KEYS) {
+    const dataUrl = settings.value[key]
+    if (typeof dataUrl !== 'string' || !isWallpaperDataUrl(dataUrl)) continue
+
+    const storedRef = await storeLocalWallpaperDataUrl(dataUrl, key, { preferredIds })
+    if (!storedRef) continue
+
+    const localWallpaperUrl = `local-wallpaper:${storedRef.id}`
+    if (settings.value[key] === dataUrl) {
+      settings.value[key] = localWallpaperUrl
+
+      const slotKey = getLocalWallpaperSlotKey(key)
+      if (shouldBackfillLocalWallpaperSlot(localSettings.value[slotKey], dataUrl)) {
+        localSettings.value[slotKey] = {
+          ...storedRef,
+          url: localWallpaperUrl,
+        }
+      }
+    }
+    collectPreferredId(storedRef.id)
+  }
+}
+
+function scheduleInlineWallpaperMigration() {
+  // 仅在顶层窗口执行迁移，避免同页面内多个 iframe 并发重复读写存储。
+  if (typeof window !== 'undefined' && isInIframe()) return
+
+  if (inlineWallpaperMigrationPromise) {
+    inlineWallpaperMigrationPending = true
+    return
+  }
+
+  inlineWallpaperMigrationPromise = (async () => {
+    try {
+      do {
+        inlineWallpaperMigrationPending = false
+        await runInlineWallpaperMigrationPass()
+      } while (inlineWallpaperMigrationPending)
+    } catch (error) {
+      console.error('[BewlyCat] Failed to migrate inline wallpapers:', error)
+    } finally {
+      inlineWallpaperMigrationPromise = null
+    }
+  })()
+}
+
+/** 等待当前已调度的历史内联壁纸迁移结束，避免启动校验与导出流程读到迁移中间态。 */
+export async function waitForInlineWallpaperMigration(): Promise<void> {
+  while (inlineWallpaperMigrationPromise) await inlineWallpaperMigrationPromise
+}
+
+function normalizeFavoriteOrganizerFolders(value: unknown): FavoriteOrganizerFolder[] {
+  if (!Array.isArray(value)) return []
+
+  const strings = (items: unknown) =>
+    Array.isArray(items)
+      ? items.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+      : []
   const folders: FavoriteOrganizerFolder[] = []
   const seen = new Set<number>()
   for (const folder of value) {
     const mediaId = Number(folder?.mediaId)
-    if (!Number.isSafeInteger(mediaId) || mediaId <= 0 || seen.has(mediaId))
-      continue
+    if (!Number.isSafeInteger(mediaId) || mediaId <= 0 || seen.has(mediaId)) continue
     seen.add(mediaId)
     folders.push({
       mediaId,
@@ -1134,7 +1431,10 @@ function normalizeFavoriteOrganizerFolders(value: unknown): FavoriteOrganizerFol
         id: typeof rule?.id === 'string' && rule.id ? rule.id : `${mediaId}-${index}`,
         ups: (Array.isArray(rule?.ups) ? rule.ups : [])
           .filter((up: any) => /^\d+$/.test(String(up?.mid ?? '')))
-          .map((up: any) => ({ mid: String(up.mid), name: typeof up.name === 'string' ? up.name : '' })),
+          .map((up: any) => ({
+            mid: String(up.mid),
+            name: typeof up.name === 'string' ? up.name : '',
+          })),
         zones: (Array.isArray(rule?.zones) ? rule.zones : [])
           .map(Number)
           .filter((tid: number) => Number.isSafeInteger(tid) && tid > 0),
@@ -1149,27 +1449,30 @@ function normalizeFavoriteOrganizerFolders(value: unknown): FavoriteOrganizerFol
  * 补齐推荐模式快速切换选项：旧版存储为可见项的字符串数组（固定顺序），转为带顺序的可见性列表；
  * 去除重复与非法项，缺失项按可见追加，可见项不足下限时全部显示。
  */
-export function normalizeRecommendationModeSwitcherOptions(value: unknown): Settings['recommendationModeSwitcherOptions'] {
+export function normalizeRecommendationModeSwitcherOptions(
+  value: unknown,
+): Settings['recommendationModeSwitcherOptions'] {
   const items = Array.isArray(value) ? value : []
-  const isLegacy = items.length > 0 && items.every(item => typeof item === 'string')
+  const isLegacy = items.length > 0 && items.every((item) => typeof item === 'string')
   const result: Settings['recommendationModeSwitcherOptions'] = []
   if (isLegacy) {
     for (const mode of RECOMMENDATION_MODE_OPTIONS)
       result.push({ mode, visible: items.includes(mode) })
-  }
-  else {
+  } else {
     for (const item of items) {
       const mode = item?.mode
-      if (RECOMMENDATION_MODE_OPTIONS.includes(mode) && !result.some(option => option.mode === mode))
+      if (
+        RECOMMENDATION_MODE_OPTIONS.includes(mode) &&
+        !result.some((option) => option.mode === mode)
+      )
         result.push({ mode, visible: item.visible !== false })
     }
     for (const mode of RECOMMENDATION_MODE_OPTIONS) {
-      if (!result.some(option => option.mode === mode))
-        result.push({ mode, visible: true })
+      if (!result.some((option) => option.mode === mode)) result.push({ mode, visible: true })
     }
   }
-  if (result.filter(option => option.visible).length < MIN_RECOMMENDATION_MODE_SWITCHER_OPTIONS)
-    result.forEach(option => option.visible = true)
+  if (result.filter((option) => option.visible).length < MIN_RECOMMENDATION_MODE_SWITCHER_OPTIONS)
+    result.forEach((option) => (option.visible = true))
   return result
 }
 
@@ -1186,22 +1489,28 @@ const LEGACY_INVERTED_BOOLEAN_SETTINGS = [
   ['disableBackground', 'enableBackground'],
 ] as const
 
+function migrateLegacyAmbilightSpread(legacy: number): number {
+  const clamped = Math.max(30, Math.min(400, legacy))
+  if (clamped <= 75) return Math.round(((clamped - 30) / 45) * 25)
+  if (clamped <= 100) return Math.round(25 + ((clamped - 75) / 25) * 15)
+  if (clamped <= 310) return Math.round(40 + ((clamped - 100) / 210) * 45)
+  return Math.round(85 + ((clamped - 310) / 90) * 15)
+}
+
 export function migrateLegacyInvertedBooleanSettings(
   record: Record<string, unknown>,
   options: { overwriteExisting?: boolean } = {},
 ) {
   const overwriteExisting = options.overwriteExisting ?? true
   for (const [legacyKey, nextKey] of LEGACY_INVERTED_BOOLEAN_SETTINGS) {
-    if (!(legacyKey in record))
-      continue
+    if (!(legacyKey in record)) continue
 
     const legacyValue = record[legacyKey]
     if (typeof legacyValue === 'boolean') {
       if (overwriteExisting || !Object.prototype.hasOwnProperty.call(record, nextKey))
         record[nextKey] = !legacyValue
       Reflect.deleteProperty(record, legacyKey)
-    }
-    else if (overwriteExisting) {
+    } else if (overwriteExisting) {
       Reflect.deleteProperty(record, legacyKey)
     }
   }
@@ -1213,22 +1522,29 @@ export const settingsReady = new Promise<Settings>((resolve) => {
 })
 
 export const settings = useSettingsStorage(originalSettings, {
-  onReady: value => resolveSettingsReady(value),
+  onReady: (value) => resolveSettingsReady(value),
   normalize: (value) => {
     const record = value as Record<string, any>
+    if (typeof record.enableDefaultPlaybackRate !== 'boolean')
+      record.enableDefaultPlaybackRate = originalSettings.enableDefaultPlaybackRate
+    record.defaultPlaybackRate = normalizePlaybackRate(record.defaultPlaybackRate)
+    if (record.rememberPlaybackRate === true) record.enableDefaultPlaybackRate = false
     record.playbackRateStep = normalizePlaybackRateStep(record.playbackRateStep)
     record.fullscreenWheelVolumeStep = normalizeWheelVolumeStep(record.fullscreenWheelVolumeStep)
     record.keyboardVolumeStep = normalizeKeyboardVolumeStep(record.keyboardVolumeStep)
 
     // 旧配置也补齐新入口，保持菜单按钮与各项的默认可见状态一致。
     const menuConfig = record.videoCardContextMenuConfig
-    if (Array.isArray(menuConfig) && !menuConfig.some(item => item.key === 'favorite'))
+    if (Array.isArray(menuConfig) && !menuConfig.some((item) => item.key === 'favorite'))
       menuConfig.push({ key: 'favorite', visible: true })
-    if (Array.isArray(menuConfig) && !menuConfig.some(item => item.key === 'openInDialog')) {
-      const drawerIndex = menuConfig.findIndex(item => item.key === 'openInDrawer')
-      menuConfig.splice(drawerIndex === -1 ? menuConfig.length : drawerIndex + 1, 0, { key: 'openInDialog', visible: true })
+    if (Array.isArray(menuConfig) && !menuConfig.some((item) => item.key === 'openInDialog')) {
+      const drawerIndex = menuConfig.findIndex((item) => item.key === 'openInDrawer')
+      menuConfig.splice(drawerIndex === -1 ? menuConfig.length : drawerIndex + 1, 0, {
+        key: 'openInDialog',
+        visible: true,
+      })
     }
-    if (Array.isArray(menuConfig) && !menuConfig.some(item => item.key === 'customizeMenu'))
+    if (Array.isArray(menuConfig) && !menuConfig.some((item) => item.key === 'customizeMenu'))
       menuConfig.push({ key: 'customizeMenu', visible: true })
 
     // 旧私信开关同时控制两类私信，拆分后保留原有选择。
@@ -1255,24 +1571,27 @@ export const settings = useSettingsStorage(originalSettings, {
 
     // 原版首页推荐前进后退从 Dock 的 enableUndoRefreshButton 拆出为独立开关，旧用户继承原偏好。
     if (typeof record.enableNativeHomeFeedHistory !== 'boolean') {
-      record.enableNativeHomeFeedHistory = typeof record.enableUndoRefreshButton === 'boolean'
-        ? record.enableUndoRefreshButton
-        : originalSettings.enableNativeHomeFeedHistory
+      record.enableNativeHomeFeedHistory =
+        typeof record.enableUndoRefreshButton === 'boolean'
+          ? record.enableUndoRefreshButton
+          : originalSettings.enableNativeHomeFeedHistory
     }
 
     // 原版首页用户此前看不到 Dock，引入独立开关后保持原有界面。
     if (!record.pluginModulesMigrated) {
-      if (record.useOriginalBilibiliHomepage === true)
-        record.enableDock = false
+      if (record.useOriginalBilibiliHomepage === true) record.enableDock = false
       record.pluginModulesMigrated = true
     }
 
     // Bewly 页面依赖 Dock 导航，启用 Bewly 页面时必须保持 Dock 模块开启。
-    if (record.useOriginalBilibiliHomepage !== true)
-      record.enableDock = true
+    if (record.useOriginalBilibiliHomepage !== true) record.enableDock = true
 
-    record.favoriteOrganizerFolders = normalizeFavoriteOrganizerFolders(record.favoriteOrganizerFolders)
-    record.recommendationModeSwitcherOptions = normalizeRecommendationModeSwitcherOptions(record.recommendationModeSwitcherOptions)
+    record.favoriteOrganizerFolders = normalizeFavoriteOrganizerFolders(
+      record.favoriteOrganizerFolders,
+    )
+    record.recommendationModeSwitcherOptions = normalizeRecommendationModeSwitcherOptions(
+      record.recommendationModeSwitcherOptions,
+    )
 
     Reflect.deleteProperty(record, 'detectCommentShadowBan')
     Reflect.deleteProperty(record, 'showBewlyOrBiliTopBarSwitcher')
@@ -1291,35 +1610,66 @@ export const settings = useSettingsStorage(originalSettings, {
     if (!validTabsPositions.includes(record.momentsTabsPosition))
       record.momentsTabsPosition = originalSettings.momentsTabsPosition
 
-    if (typeof record.ambilightEnabled !== 'boolean')
-      record.ambilightEnabled = false
-    // 环境光固定不在全屏、网页全屏与 Bewly 宽屏下运行，旧的全屏开关不再沿用。
+    if (typeof record.ambilightEnabled !== 'boolean') record.ambilightEnabled = false
+    const validAmbilightScopes: AmbilightScope[] = ['page', 'all', 'letterbox']
+    if (typeof record.ambilightFullscreenLetterbox === 'boolean') {
+      if (
+        !validAmbilightScopes.includes(record.ambilightScope) ||
+        record.ambilightScope === originalSettings.ambilightScope
+      ) {
+        record.ambilightScope = record.ambilightFullscreenLetterbox ? 'all' : 'page'
+      }
+    }
+    Reflect.deleteProperty(record, 'ambilightFullscreenLetterbox')
+    // 清理旧版无黑边判断的全屏开关，改由 ambilightScope 控制。
     Reflect.deleteProperty(record, 'ambilightEnableFullscreen')
+    if (!validAmbilightScopes.includes(record.ambilightScope))
+      record.ambilightScope = originalSettings.ambilightScope
 
     const validAmbilightPresets: AmbilightPreset[] = ['soft', 'cinema', 'vivid']
-    if (!validAmbilightPresets.includes(record.ambilightPreset))
-      record.ambilightPreset = 'cinema'
+    if (!validAmbilightPresets.includes(record.ambilightPreset)) record.ambilightPreset = 'cinema'
 
     const validAmbilightDiffusions: AmbilightDiffusionMode[] = ['gaussian', 'poisson']
     if (!validAmbilightDiffusions.includes(record.ambilightDiffusion))
       record.ambilightDiffusion = originalSettings.ambilightDiffusion
 
-    const validAmbilightDiffusionQualities: AmbilightDiffusionQuality[] = ['ultra-low', 'low', 'medium', 'high', 'ultra-high']
+    const validAmbilightDiffusionQualities: AmbilightDiffusionQuality[] = [
+      'ultra-low',
+      'low',
+      'medium',
+      'high',
+      'ultra-high',
+    ]
     if (!validAmbilightDiffusionQualities.includes(record.ambilightDiffusionQuality))
       record.ambilightDiffusionQuality = originalSettings.ambilightDiffusionQuality
+
+    // 旧版扩散范围 ambilightSpread（30–400%）迁移至 0–100% 刻度（100% 即铺满视口）。
+    if (typeof record.ambilightSpread === 'number' && Number.isFinite(record.ambilightSpread)) {
+      if (
+        typeof record.ambilightRange !== 'number' ||
+        !Number.isFinite(record.ambilightRange) ||
+        record.ambilightRange === originalSettings.ambilightRange
+      ) {
+        record.ambilightRange = migrateLegacyAmbilightSpread(record.ambilightSpread)
+      }
+    }
+    Reflect.deleteProperty(record, 'ambilightSpread')
 
     for (const [key, min, max, fallback] of [
       ['ambilightDiffusionDecay', 0, 100, 60],
       ['ambilightDiffusionIterations', 4, 32, 12],
       ['ambilightDiffusionFeather', 0, 4, 2],
       ['ambilightStrength', 0, 150, 80],
-      ['ambilightSpread', 30, 400, 100],
+      ['ambilightRange', 0, 100, 40],
       ['ambilightSmoothing', 0, 95, 65],
       ['ambilightBlur', 20, 140, 72],
       ['ambilightSaturation', 50, 200, 130],
     ] as const) {
       const value = record[key]
-      record[key] = typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback
+      record[key] =
+        typeof value === 'number' && Number.isFinite(value)
+          ? Math.max(min, Math.min(max, value))
+          : fallback
     }
     if (![15, 24, 30].includes(record.ambilightFps))
       record.ambilightFps = originalSettings.ambilightFps
@@ -1335,18 +1685,23 @@ export const settings = useSettingsStorage(originalSettings, {
       }
       Reflect.deleteProperty(record, 'showPlayerAdjustmentButton')
     }
-    for (const key of ['playerPictureAdjustmentEnabled', 'playerAudioDelayEnabled', 'showLocalLoudnessControl'] as const) {
-      if (typeof record[key] !== 'boolean')
-        record[key] = true
+    for (const key of [
+      'playerPictureAdjustmentEnabled',
+      'playerAudioDelayEnabled',
+      'showLocalLoudnessControl',
+    ] as const) {
+      if (typeof record[key] !== 'boolean') record[key] = true
     }
-    if (typeof record.localLoudnessEnabled !== 'boolean')
-      record.localLoudnessEnabled = false
+    if (typeof record.localLoudnessEnabled !== 'boolean') record.localLoudnessEnabled = false
     for (const [key, min, max, fallback] of [
       ['localLoudnessTarget', -24, -14, -18],
       ['localLoudnessStrength', 40, 100, 75],
     ] as const) {
       const value = record[key]
-      record[key] = typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback
+      record[key] =
+        typeof value === 'number' && Number.isFinite(value)
+          ? Math.max(min, Math.min(max, value))
+          : fallback
     }
 
     // 清理旧版音量均衡功能设置，新算法不继承旧版参数。
@@ -1378,7 +1733,10 @@ export const settings = useSettingsStorage(originalSettings, {
     if (!validCommentReplyTreeModes.includes(record.commentReplyTreeMode))
       record.commentReplyTreeMode = originalSettings.commentReplyTreeMode
 
-    const validCommentReplyPaginationModes: CommentReplyPaginationMode[] = ['loadMore', 'pagination']
+    const validCommentReplyPaginationModes: CommentReplyPaginationMode[] = [
+      'loadMore',
+      'pagination',
+    ]
     if (!validCommentReplyPaginationModes.includes(record.commentReplyPaginationMode))
       record.commentReplyPaginationMode = originalSettings.commentReplyPaginationMode
 
@@ -1393,16 +1751,23 @@ export const settings = useSettingsStorage(originalSettings, {
     if (!validTopBarLogoStyles.includes(record.topBarLogoStyle))
       record.topBarLogoStyle = originalSettings.topBarLogoStyle
 
-    const validTopBarStyles: TopBarStyle[] = ['default', 'transparent', 'frostedGlass', ...experimentalTopBarStyles]
-    const hasLegacyTopBarStyle = 'alwaysUseTransparentTopBar' in record
-      || 'alwaysUseFrostedGlassTopBar' in record
-      || 'enableTopBarGradient' in record
+    const validTopBarStyles: TopBarStyle[] = [
+      'default',
+      'transparent',
+      'frostedGlass',
+      ...experimentalTopBarStyles,
+    ]
+    const hasLegacyTopBarStyle =
+      'alwaysUseTransparentTopBar' in record ||
+      'alwaysUseFrostedGlassTopBar' in record ||
+      'enableTopBarGradient' in record
     if (hasLegacyTopBarStyle) {
-      record.topBarStyle = record.alwaysUseTransparentTopBar === true
-        ? 'transparent'
-        : record.alwaysUseFrostedGlassTopBar === true
-          ? 'frostedGlass'
-          : originalSettings.topBarStyle
+      record.topBarStyle =
+        record.alwaysUseTransparentTopBar === true
+          ? 'transparent'
+          : record.alwaysUseFrostedGlassTopBar === true
+            ? 'frostedGlass'
+            : originalSettings.topBarStyle
     }
     if (!validTopBarStyles.includes(record.topBarStyle))
       record.topBarStyle = originalSettings.topBarStyle
@@ -1431,13 +1796,15 @@ export const settings = useSettingsStorage(originalSettings, {
       record.frostedGlassBlurIntensity = Number.isFinite(parsedBlurIntensity)
         ? parsedBlurIntensity
         : originalSettings.frostedGlassBlurIntensity
-    }
-    else if (!Number.isFinite(record.frostedGlassBlurIntensity)) {
+    } else if (!Number.isFinite(record.frostedGlassBlurIntensity)) {
       record.frostedGlassBlurIntensity = originalSettings.frostedGlassBlurIntensity
     }
 
     if ('reduceFrostedGlassBlur' in record) {
-      if (record.reduceFrostedGlassBlur === true && record.frostedGlassBlurIntensity === originalSettings.frostedGlassBlurIntensity)
+      if (
+        record.reduceFrostedGlassBlur === true &&
+        record.frostedGlassBlurIntensity === originalSettings.frostedGlassBlurIntensity
+      )
         record.frostedGlassBlurIntensity = 10
 
       Reflect.deleteProperty(record, 'reduceFrostedGlassBlur')
@@ -1451,7 +1818,9 @@ export const settings = useSettingsStorage(originalSettings, {
 
     // Normalize the user-configurable two-column list breakpoint. Older
     // versions used a fixed 640px threshold and do not have this field.
-    record.autoSwitchListLayoutBreakpoint = normalizeListLayoutBreakpoint(record.autoSwitchListLayoutBreakpoint)
+    record.autoSwitchListLayoutBreakpoint = normalizeListLayoutBreakpoint(
+      record.autoSwitchListLayoutBreakpoint,
+    )
     record.videoCardCoverRatioOneColumn = normalizeVideoCardCoverRatio(
       record.videoCardCoverRatioOneColumn,
       originalSettings.videoCardCoverRatioOneColumn,
@@ -1462,10 +1831,16 @@ export const settings = useSettingsStorage(originalSettings, {
     )
 
     // 迁移旧的布尔类型自动播放设置到新的 AutoPlayMode 类型
-    const autoPlayFields = ['autoPlayMultipart', 'autoPlayCollection', 'autoPlayRecommend', 'autoPlayWatchLater', 'autoPlayPlaylist'] as const
+    const autoPlayFields = [
+      'autoPlayMultipart',
+      'autoPlayCollection',
+      'autoPlayRecommend',
+      'autoPlayWatchLater',
+      'autoPlayPlaylist',
+    ] as const
 
     // 检查是否存在旧的布尔设置需要迁移
-    const needsMigration = autoPlayFields.some(field => typeof record[field] === 'boolean')
+    const needsMigration = autoPlayFields.some((field) => typeof record[field] === 'boolean')
 
     if (needsMigration) {
       for (const field of autoPlayFields) {
@@ -1496,36 +1871,56 @@ export const settings = useSettingsStorage(originalSettings, {
     ]) {
       Reflect.deleteProperty(record, key)
     }
-    if (record.shortcuts)
-      Reflect.deleteProperty(record.shortcuts, 'listenVideo')
+    if (record.shortcuts) Reflect.deleteProperty(record.shortcuts, 'listenVideo')
 
     // 「想看」分组已移除，清理旧版本保存的开关。
     Reflect.deleteProperty(record, 'momentsEnableWantedFilter')
 
     const legacyRandomPlayOrder = record.randomPlayOrder
     if (
-      record.customPlayDefaultEnabled === true
-      && (legacyRandomPlayOrder === 'sequential' || legacyRandomPlayOrder === 'reverse' || legacyRandomPlayOrder === 'random')
+      record.customPlayDefaultEnabled === true &&
+      (legacyRandomPlayOrder === 'sequential' ||
+        legacyRandomPlayOrder === 'reverse' ||
+        legacyRandomPlayOrder === 'random')
     ) {
       record.defaultCustomPlayOrder = legacyRandomPlayOrder
     }
 
-    const validDefaultCustomPlayOrders: DefaultCustomPlayOrder[] = ['sequential', 'reverse', 'random']
+    const validDefaultCustomPlayOrders: DefaultCustomPlayOrder[] = [
+      'sequential',
+      'reverse',
+      'random',
+    ]
     if (!validDefaultCustomPlayOrders.includes(record.defaultCustomPlayOrder))
       record.defaultCustomPlayOrder = 'random'
 
-    const customPlayOrderContexts: CustomPlayOrderContext[] = ['multipart', 'collection', 'watchLater', 'playlist']
-    const validCustomPlayOrderOverrides: CustomPlayOrderOverride[] = ['inherit', ...validDefaultCustomPlayOrders]
+    const customPlayOrderContexts: CustomPlayOrderContext[] = [
+      'multipart',
+      'collection',
+      'watchLater',
+      'playlist',
+    ]
+    const validCustomPlayOrderOverrides: CustomPlayOrderOverride[] = [
+      'inherit',
+      ...validDefaultCustomPlayOrders,
+    ]
     const storedCustomPlayOrderOverrides = record.customPlayOrderOverrides
-    const needsCustomPlayOrderOverrideNormalization = !storedCustomPlayOrderOverrides
-      || typeof storedCustomPlayOrderOverrides !== 'object'
-      || customPlayOrderContexts.some(context => !validCustomPlayOrderOverrides.includes(storedCustomPlayOrderOverrides[context]))
+    const needsCustomPlayOrderOverrideNormalization =
+      !storedCustomPlayOrderOverrides ||
+      typeof storedCustomPlayOrderOverrides !== 'object' ||
+      customPlayOrderContexts.some(
+        (context) =>
+          !validCustomPlayOrderOverrides.includes(storedCustomPlayOrderOverrides[context]),
+      )
 
     if (needsCustomPlayOrderOverrideNormalization) {
       record.customPlayOrderOverrides = Object.fromEntries(
         customPlayOrderContexts.map((context) => {
           const storedValue = storedCustomPlayOrderOverrides?.[context]
-          return [context, validCustomPlayOrderOverrides.includes(storedValue) ? storedValue : 'inherit']
+          return [
+            context,
+            validCustomPlayOrderOverrides.includes(storedValue) ? storedValue : 'inherit',
+          ]
         }),
       ) as CustomPlayOrderOverrides
     }
@@ -1533,7 +1928,15 @@ export const settings = useSettingsStorage(originalSettings, {
     if (typeof record.enableCustomPlayOrderOverrides !== 'boolean')
       record.enableCustomPlayOrderOverrides = false
 
-    const legacyCustomAutoPlayFields: Array<[keyof Pick<Settings, 'autoPlayMultipart' | 'autoPlayCollection' | 'autoPlayWatchLater' | 'autoPlayPlaylist'>, CustomPlayOrderContext]> = [
+    const legacyCustomAutoPlayFields: Array<
+      [
+        keyof Pick<
+          Settings,
+          'autoPlayMultipart' | 'autoPlayCollection' | 'autoPlayWatchLater' | 'autoPlayPlaylist'
+        >,
+        CustomPlayOrderContext,
+      ]
+    > = [
       ['autoPlayMultipart', 'multipart'],
       ['autoPlayCollection', 'collection'],
       ['autoPlayWatchLater', 'watchLater'],
@@ -1543,29 +1946,33 @@ export const settings = useSettingsStorage(originalSettings, {
 
     for (const [field, context] of legacyCustomAutoPlayFields) {
       const legacyMode = record[field]
-      const migratedOrder = legacyMode === 'customSequential'
-        ? 'sequential'
-        : legacyMode === 'customReverse'
-          ? 'reverse'
-          : legacyMode === 'customRandom'
-            ? 'random'
-            : null
+      const migratedOrder =
+        legacyMode === 'customSequential'
+          ? 'sequential'
+          : legacyMode === 'customReverse'
+            ? 'reverse'
+            : legacyMode === 'customRandom'
+              ? 'random'
+              : null
 
-      if (!migratedOrder)
-        continue
+      if (!migratedOrder) continue
 
       record.customPlayOrderOverrides[context] = migratedOrder
       record[field] = 'pauseAtEnd'
       migratedLegacyCustomAutoPlay = true
     }
 
-    if (migratedLegacyCustomAutoPlay)
-      record.enableCustomPlayOrderOverrides = true
+    if (migratedLegacyCustomAutoPlay) record.enableCustomPlayOrderOverrides = true
 
-    const validAutoPlayModes: AutoPlayMode[] = ['default', 'autoPlay', 'autoPlayWithRecommend', 'pauseAtEnd', 'loop']
+    const validAutoPlayModes: AutoPlayMode[] = [
+      'default',
+      'autoPlay',
+      'autoPlayWithRecommend',
+      'pauseAtEnd',
+      'loop',
+    ]
     for (const field of autoPlayFields) {
-      if (!validAutoPlayModes.includes(record[field]))
-        record[field] = 'pauseAtEnd'
+      if (!validAutoPlayModes.includes(record[field])) record[field] = 'pauseAtEnd'
     }
 
     Reflect.deleteProperty(record, 'customPlayDefaultEnabled')
@@ -1585,14 +1992,21 @@ export const settings = useSettingsStorage(originalSettings, {
       }
     }
 
-    // 紧凑布局已由卡片元素显示设置替代
-    if (record.videoCardLayout === 'compact')
-      record.videoCardLayout = 'modern'
+    if (!record.shortcuts?.quickFavorite) {
+      record.shortcuts = {
+        ...record.shortcuts,
+        quickFavorite: { ...originalSettings.shortcuts.quickFavorite },
+      }
+    }
 
-    if (record.rememberDanmakuState === true)
-      record.defaultDanmakuState = 'remember'
-    if (record.rememberCaptionState === true)
-      record.defaultCaptionState = 'remember'
+    if (typeof record.favoriteOrganizerAutoCheckDialog !== 'boolean')
+      record.favoriteOrganizerAutoCheckDialog = originalSettings.favoriteOrganizerAutoCheckDialog
+
+    // 紧凑布局已由卡片元素显示设置替代
+    if (record.videoCardLayout === 'compact') record.videoCardLayout = 'modern'
+
+    if (record.rememberDanmakuState === true) record.defaultDanmakuState = 'remember'
+    if (record.rememberCaptionState === true) record.defaultCaptionState = 'remember'
     Reflect.deleteProperty(record, 'rememberDanmakuState')
     Reflect.deleteProperty(record, 'rememberCaptionState')
 
@@ -1610,16 +2024,64 @@ export const settings = useSettingsStorage(originalSettings, {
     Reflect.deleteProperty(record, 'keepCollectionVideoDefaultMode')
     Reflect.deleteProperty(record, 'keepWatchLaterVideoDefaultMode')
 
+    const validBewlyWidescreenSidebarPriorities: BewlyWidescreenSidebarPriority[] = [
+      'video',
+      'sidebar',
+      'hidden',
+    ]
+    if (!validBewlyWidescreenSidebarPriorities.includes(record.bewlyWidescreenSidebarPriority))
+      record.bewlyWidescreenSidebarPriority = originalSettings.bewlyWidescreenSidebarPriority
+
     // 兼容旧配置和导入设置：手动调宽时侧栏必须保持展开，避免悬停布局与拖动冲突。
     if (record.enableBewlyWidescreenSidebarResize === true)
       record.bewlyWidescreenSidebarPriority = 'sidebar'
 
-    const modeOverrideContexts: VideoPlayerModeContext[] = ['multipart', 'collection', 'bangumi', 'watchLater', 'playlist', 'momentsDialog']
-    const validModeOverrides: VideoPlayerModeOverride[] = ['inherit', 'default', 'webFullscreen', 'widescreen', 'bewlyWidescreen']
+    const normalizedTabPriority = normalizeBewlyWidescreenTabPriority(
+      record.bewlyWidescreenTabPriority,
+    )
+    if (
+      !Array.isArray(record.bewlyWidescreenTabPriority) ||
+      record.bewlyWidescreenTabPriority.length !== normalizedTabPriority.length ||
+      record.bewlyWidescreenTabPriority.some((item, index) => item !== normalizedTabPriority[index])
+    ) {
+      record.bewlyWidescreenTabPriority = normalizedTabPriority
+    }
+
+    const normalizedDisabledTabs = normalizeBewlyWidescreenDisabledTabs(
+      record.bewlyWidescreenDisabledTabs,
+    )
+    if (
+      !Array.isArray(record.bewlyWidescreenDisabledTabs) ||
+      record.bewlyWidescreenDisabledTabs.length !== normalizedDisabledTabs.length ||
+      record.bewlyWidescreenDisabledTabs.some(
+        (item, index) => item !== normalizedDisabledTabs[index],
+      )
+    ) {
+      record.bewlyWidescreenDisabledTabs = normalizedDisabledTabs
+    }
+
+    const modeOverrideContexts: VideoPlayerModeContext[] = [
+      'multipart',
+      'collection',
+      'bangumi',
+      'watchLater',
+      'playlist',
+      'momentsDialog',
+    ]
+    const validModeOverrides: VideoPlayerModeOverride[] = [
+      'inherit',
+      'default',
+      'webFullscreen',
+      'widescreen',
+      'bewlyWidescreen',
+    ]
     const storedModeOverrides = record.videoPlayerModeOverrides
-    const needsModeOverrideNormalization = !storedModeOverrides
-      || typeof storedModeOverrides !== 'object'
-      || modeOverrideContexts.some(context => !validModeOverrides.includes(storedModeOverrides[context]))
+    const needsModeOverrideNormalization =
+      !storedModeOverrides ||
+      typeof storedModeOverrides !== 'object' ||
+      modeOverrideContexts.some(
+        (context) => !validModeOverrides.includes(storedModeOverrides[context]),
+      )
 
     if (needsModeOverrideNormalization) {
       record.videoPlayerModeOverrides = Object.fromEntries(
@@ -1630,8 +2092,44 @@ export const settings = useSettingsStorage(originalSettings, {
       ) as VideoPlayerModeOverrides
     }
 
-    if (!['1', '2', '3', '4'].includes(record.momentsGridColumns))
-      record.momentsGridColumns = '2'
+    if (typeof record.videoPageFollowGlobalTheme !== 'boolean') {
+      record.videoPageFollowGlobalTheme = originalSettings.videoPageFollowGlobalTheme
+    }
+    if (record.videoPageTheme !== 'light' && record.videoPageTheme !== 'dark') {
+      record.videoPageTheme = originalSettings.videoPageTheme
+    }
+
+    // 迁移旧版「仅视频播放页深色模式」：改为关闭视频页跟随并指定深色
+    if (record.videoPageDarkMode === true) {
+      record.videoPageFollowGlobalTheme = false
+      record.videoPageTheme = 'dark'
+    }
+    Reflect.deleteProperty(record, 'videoPageDarkMode')
+
+    if (!['1', '2', '3', '4'].includes(record.momentsGridColumns)) record.momentsGridColumns = '2'
+
+    record.commentStaticFilterDisplayMode = normalizeCommentAiFilterDisplayMode(
+      record.commentStaticFilterDisplayMode,
+    )
+    record.commentStaticFilterPresets = normalizeCommentStaticFilterPresets(
+      record.commentStaticFilterPresets,
+    )
+    if (typeof record.commentStaticFilterRules !== 'string') record.commentStaticFilterRules = ''
+    record.commentAiFilterDisplayMode = normalizeCommentAiFilterDisplayMode(
+      record.commentAiFilterDisplayMode,
+    )
+    record.commentAiFilterDimensions = normalizeCommentAiFilterDimensions(
+      record.commentAiFilterDimensions,
+    )
+    record.commentAiFilterBatchSize = normalizeCommentAiFilterBatchSize(
+      record.commentAiFilterBatchSize,
+    )
+    if (typeof record.commentAiFilterCustomPrompt !== 'string')
+      record.commentAiFilterCustomPrompt = ''
+    Reflect.deleteProperty(record, 'commentAiFilterProvider')
+    Reflect.deleteProperty(record, 'commentAiFilterIndexTranslateModel')
+    Reflect.deleteProperty(record, 'commentAiFilterCustomBaseUrl')
+    Reflect.deleteProperty(record, 'commentAiFilterCustomModel')
 
     // 清理已移除的 NVIDIA RTX 视频增强兼容设置
     Reflect.deleteProperty(record, 'nvidiaRtxVideoEnhancementCompatibility')
@@ -1639,8 +2137,36 @@ export const settings = useSettingsStorage(originalSettings, {
     // 迁移旧版反向布尔设置项到正向命名并清理旧字段
     migrateLegacyInvertedBooleanSettings(record)
     for (const [, nextKey] of LEGACY_INVERTED_BOOLEAN_SETTINGS) {
-      if (typeof record[nextKey] !== 'boolean')
-        record[nextKey] = originalSettings[nextKey]
+      if (typeof record[nextKey] !== 'boolean') record[nextKey] = originalSettings[nextKey]
+    }
+
+    if (
+      record.videoScreenshotAction !== 'both' &&
+      record.videoScreenshotAction !== 'copy' &&
+      record.videoScreenshotAction !== 'download'
+    ) {
+      record.videoScreenshotAction = originalSettings.videoScreenshotAction
+    }
+
+    if (typeof record.videoScreenshotSubfolder !== 'string')
+      record.videoScreenshotSubfolder = originalSettings.videoScreenshotSubfolder
+    else
+      record.videoScreenshotSubfolder = normalizeVideoScreenshotSubfolder(
+        record.videoScreenshotSubfolder,
+      )
+
+    if (typeof record.videoScreenshotSaveAs !== 'boolean')
+      record.videoScreenshotSaveAs = originalSettings.videoScreenshotSaveAs
+
+    if (
+      record.searchBarLinkOpenMode !== 'currentTab' &&
+      record.searchBarLinkOpenMode !== 'currentTabIfNotHomepage' &&
+      record.searchBarLinkOpenMode !== 'currentTabIfHomepage' &&
+      record.searchBarLinkOpenMode !== 'currentTabIfNotVideoPage' &&
+      record.searchBarLinkOpenMode !== 'newTab' &&
+      record.searchBarLinkOpenMode !== 'background'
+    ) {
+      record.searchBarLinkOpenMode = originalSettings.searchBarLinkOpenMode
     }
 
     if (typeof record.individuallySetDarkModeWallpaper !== 'boolean')
@@ -1651,32 +2177,78 @@ export const settings = useSettingsStorage(originalSettings, {
       record.darkModeWallpaper = originalSettings.darkModeWallpaper
 
     if (typeof record.searchPageIndividuallySetDarkModeWallpaper !== 'boolean')
-      record.searchPageIndividuallySetDarkModeWallpaper = originalSettings.searchPageIndividuallySetDarkModeWallpaper
-    if (record.searchPageDarkModeWallpaperMode !== 'buildIn' && record.searchPageDarkModeWallpaperMode !== 'byUrl')
+      record.searchPageIndividuallySetDarkModeWallpaper =
+        originalSettings.searchPageIndividuallySetDarkModeWallpaper
+    if (
+      record.searchPageDarkModeWallpaperMode !== 'buildIn' &&
+      record.searchPageDarkModeWallpaperMode !== 'byUrl'
+    )
       record.searchPageDarkModeWallpaperMode = originalSettings.searchPageDarkModeWallpaperMode
     if (typeof record.searchPageDarkModeWallpaper !== 'string')
       record.searchPageDarkModeWallpaper = originalSettings.searchPageDarkModeWallpaper
 
+    for (const cacheKey of ['wallpaperCacheTime', 'searchPageWallpaperCacheTime'] as const) {
+      const value = Number(record[cacheKey])
+      if (!Number.isFinite(value) || value < -1) record[cacheKey] = 0
+      else if (value < 0) record[cacheKey] = -1
+      else record[cacheKey] = value
+    }
+
     // 迁移旧的 locallyUploadedWallpaper/customizeCSS/customizeCSSContent 到 localSettings
-    if ('locallyUploadedWallpaper' in record || 'customizeCSS' in record || 'customizeCSSContent' in record) {
-      localSettings.value = {
-        ...localSettings.value,
-        locallyUploadedWallpaper: record.locallyUploadedWallpaper ?? localSettings.value.locallyUploadedWallpaper,
-        customizeCSS: record.customizeCSS ?? localSettings.value.customizeCSS,
-        customizeCSSContent: record.customizeCSSContent ?? localSettings.value.customizeCSSContent,
-      }
+    if (
+      'locallyUploadedWallpaper' in record ||
+      'customizeCSS' in record ||
+      'customizeCSSContent' in record
+    ) {
+      const legacyUploadedWallpaper = record.locallyUploadedWallpaper as
+        | wallpaperItem
+        | null
+        | undefined
+      const legacyCustomizeCSS = record.customizeCSS as boolean | undefined
+      const legacyCustomizeCSSContent = record.customizeCSSContent as string | undefined
 
       Reflect.deleteProperty(record, 'locallyUploadedWallpaper')
       Reflect.deleteProperty(record, 'customizeCSS')
       Reflect.deleteProperty(record, 'customizeCSSContent')
+
+      if (typeof window === 'undefined' || !isInIframe()) {
+        legacyLocalSettingsMigrationPromise = legacyLocalSettingsMigrationPromise
+          .then(async () => {
+            await localSettingsReady
+            localSettings.value = {
+              ...localSettings.value,
+              locallyUploadedWallpaper:
+                legacyUploadedWallpaper ?? localSettings.value.locallyUploadedWallpaper,
+              customizeCSS: legacyCustomizeCSS ?? localSettings.value.customizeCSS,
+              customizeCSSContent:
+                legacyCustomizeCSSContent ?? localSettings.value.customizeCSSContent,
+            }
+            if (hasLegacyInlineWallpaperSlot(localSettings.value))
+              scheduleInlineWallpaperMigration()
+          })
+          .catch((error) => {
+            console.error('[BewlyCat] Failed to migrate legacy local settings:', error)
+          })
+      }
+    }
+
+    // 迁移残留在 settings 中的 data URL 壁纸到独立 localWallpapers 存储，
+    // 保持 settings 轻量，避免大体积 base64 拖慢设置序列化与跨页同步。
+    if (
+      INLINE_WALLPAPER_SETTING_KEYS.some(
+        (key) => typeof record[key] === 'string' && isWallpaperDataUrl(record[key]),
+      )
+    ) {
+      scheduleInlineWallpaperMigration()
     }
 
     // 迁移 gridColumns：从独立存储迁移到 settings
     // 检查当前值是否有效（不是空对象且包含必需字段）
-    const hasValidGridColumns = record.gridColumns
-      && typeof record.gridColumns === 'object'
-      && 'base' in record.gridColumns
-      && Object.keys(record.gridColumns).length > 0
+    const hasValidGridColumns =
+      record.gridColumns &&
+      typeof record.gridColumns === 'object' &&
+      'base' in record.gridColumns &&
+      Object.keys(record.gridColumns).length > 0
 
     // 如果当前值无效，尝试从旧存储迁移
     if (!hasValidGridColumns) {
@@ -1698,8 +2270,7 @@ export const settings = useSettingsStorage(originalSettings, {
               // 清理旧的独立存储
               browser.storage.local.remove(['gridColumns'])
             }
-          }
-          catch {
+          } catch {
             // JSON 解析失败，使用默认值
           }
         }
@@ -1711,7 +2282,9 @@ export const settings = useSettingsStorage(originalSettings, {
   },
 })
 
-void browser.storage.local.remove(['gridBreakpoints', 'momentsWantedUsers', 'momentsFeedCache']).catch(() => {})
+void browser.storage.local
+  .remove(['gridBreakpoints', 'momentsWantedUsers', 'momentsFeedCache'])
+  .catch(() => {})
 
 export type GridLayoutType = 'adaptive' | 'twoColumns' | 'oneColumn'
 
@@ -1719,26 +2292,31 @@ export interface GridLayout {
   home: GridLayoutType
 }
 
-export const gridLayout = useStorageLocal<GridLayout>('gridLayout', {
-  home: 'adaptive',
-}, { mergeDefaults: true, writeDefaults: false })
-
-export type WatchLaterLayout = 'list' | 'grid'
-
-export const watchLaterLayout = useStorageLocal<WatchLaterLayout>(
-  'watchLaterLayout',
-  'list',
+export const gridLayout = useStorageLocal<GridLayout>(
+  'gridLayout',
+  {
+    home: 'adaptive',
+  },
   { mergeDefaults: true, writeDefaults: false },
 )
 
-export const historyLayout = useStorageLocal<'list' | 'grid'>(
-  'historyLayout',
-  'list',
-  { writeDefaults: false },
-)
+export type WatchLaterLayout = 'list' | 'grid'
+
+export const watchLaterLayout = useStorageLocal<WatchLaterLayout>('watchLaterLayout', 'list', {
+  mergeDefaults: true,
+  writeDefaults: false,
+})
+
+export const historyLayout = useStorageLocal<'list' | 'grid'>('historyLayout', 'list', {
+  writeDefaults: false,
+})
 
 export const sidePanel = useStorageLocal<{
   home: boolean
-}>('sidePanel', {
-  home: true,
-}, { mergeDefaults: true, writeDefaults: false })
+}>(
+  'sidePanel',
+  {
+    home: true,
+  },
+  { mergeDefaults: true, writeDefaults: false },
+)

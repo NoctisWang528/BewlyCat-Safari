@@ -21,7 +21,10 @@ class SerialQueue {
 
   run<T>(task: () => Promise<T>): Promise<T> {
     const result = this.tail.then(task, task)
-    this.tail = result.then(() => undefined, () => undefined)
+    this.tail = result.then(
+      () => undefined,
+      () => undefined,
+    )
     return result
   }
 }
@@ -32,16 +35,14 @@ let originalSet: StorageSet | undefined
 let originalRemove: StorageRemove | undefined
 
 function isTransientStorageError(error: unknown): boolean {
-  if (!error)
-    return false
+  if (!error) return false
   const message = error instanceof Error ? error.message : String(error)
   return /disk i\/o|invalid call to browser\.storage\.local\.(?:set|remove)/i.test(message)
 }
 
 function delay(ms: number): Promise<void> {
-  if (ms <= 0)
-    return Promise.resolve()
-  return new Promise(resolve => setTimeout(resolve, ms))
+  if (ms <= 0) return Promise.resolve()
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 async function withRetry<T>(task: () => Promise<T>): Promise<T> {
@@ -49,11 +50,9 @@ async function withRetry<T>(task: () => Promise<T>): Promise<T> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     try {
       return await task()
-    }
-    catch (error) {
+    } catch (error) {
       lastError = error
-      if (!isTransientStorageError(error) || attempt === MAX_ATTEMPTS - 1)
-        throw error
+      if (!isTransientStorageError(error) || attempt === MAX_ATTEMPTS - 1) throw error
       await delay(RETRY_DELAYS_MS[attempt] ?? 300)
     }
   }
@@ -61,11 +60,11 @@ async function withRetry<T>(task: () => Promise<T>): Promise<T> {
 }
 
 function resolveSet(): StorageSet {
-  return originalSet ?? (items => browser.storage.local.set(items))
+  return originalSet ?? ((items) => browser.storage.local.set(items))
 }
 
 function resolveRemove(): StorageRemove {
-  return originalRemove ?? (keys => browser.storage.local.remove(keys))
+  return originalRemove ?? ((keys) => browser.storage.local.remove(keys))
 }
 
 /** 同一上下文内串行 + 瞬态错误重试地执行 storage.local.set */
@@ -83,21 +82,18 @@ export function enqueueStorageRemove(keys: string | string[]): Promise<void> {
  * 在 content 与 background 入口各安装一次，覆盖未走队列的调用点。
  */
 export function installStorageWriteGuard(): void {
-  if (installed)
-    return
+  if (installed) return
 
   const local = browser.storage.local as {
     set: StorageSet
     remove: StorageRemove
   }
   // 仅在尚未包装时捕获原始实现，避免二次安装把包装函数当原件
-  if (!originalSet)
-    originalSet = local.set.bind(local)
-  if (!originalRemove)
-    originalRemove = local.remove.bind(local)
+  if (!originalSet) originalSet = local.set.bind(local)
+  if (!originalRemove) originalRemove = local.remove.bind(local)
 
-  local.set = items => enqueueStorageSet(items)
-  local.remove = keys => enqueueStorageRemove(keys)
+  local.set = (items) => enqueueStorageSet(items)
+  local.remove = (keys) => enqueueStorageRemove(keys)
   installed = true
 }
 

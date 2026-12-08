@@ -42,8 +42,7 @@ function run(cmd, opts = {}) {
       ...opts,
     })
     return output
-  }
-  catch {
+  } catch {
     return null
   }
 }
@@ -61,7 +60,9 @@ info(`Found Xcode Beta at ${XCODE_BETA_PATH}`)
 info('Checking safari-web-extension-packager...')
 const packagerPath = run(`xcrun --find safari-web-extension-packager`)
 if (!packagerPath || !packagerPath.trim()) {
-  fail('safari-web-extension-packager not found. Ensure Xcode 27 Beta is installed with its developer directory selected.')
+  fail(
+    'safari-web-extension-packager not found. Ensure Xcode 27 Beta is installed with its developer directory selected.',
+  )
   console.error(`\n${failures} check(s) failed.`)
   process.exit(1)
 }
@@ -70,9 +71,12 @@ info(`Found packager: ${packagerPath.trim()}`)
 // 3. Build extension
 info('Building Safari extension...')
 try {
-  execSync('pnpm build', { cwd: root, stdio: 'inherit', env: { ...process.env, SAFARI: 'true', DEVELOPER_DIR } })
-}
-catch {
+  execSync('pnpm build', {
+    cwd: root,
+    stdio: 'inherit',
+    env: { ...process.env, SAFARI: 'true', DEVELOPER_DIR },
+  })
+} catch {
   fail('pnpm build failed')
   console.error(`\n${failures} check(s) failed.`)
   process.exit(1)
@@ -81,9 +85,12 @@ catch {
 // 4. Validate extension
 info('Validating Safari extension...')
 try {
-  execSync('pnpm validate-safari', { cwd: root, stdio: 'inherit', env: { ...process.env, DEVELOPER_DIR } })
-}
-catch {
+  execSync('pnpm validate-safari', {
+    cwd: root,
+    stdio: 'inherit',
+    env: { ...process.env, DEVELOPER_DIR },
+  })
+} catch {
   fail('pnpm validate-safari failed')
   console.error(`\n${failures} check(s) failed.`)
   process.exit(1)
@@ -191,8 +198,9 @@ projectFile = projectFile
   .replace(/CURRENT_PROJECT_VERSION = [^;]+;/g, `CURRENT_PROJECT_VERSION = ${safariRevision};`)
 fs.writeFileSync(projectFilePath, projectFile)
 
-const generatedBundleIds = [...projectFile.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);/g)]
-  .map(match => match[1])
+const generatedBundleIds = [...projectFile.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);/g)].map(
+  (match) => match[1],
+)
 if (!generatedBundleIds.includes(BUNDLE_ID) || !generatedBundleIds.includes(EXTENSION_BUNDLE_ID)) {
   fail('Generated Xcode project does not contain the expected app and extension bundle identifiers')
 }
@@ -208,7 +216,13 @@ if (xattrResult.status !== 0) {
 }
 
 // Verify extension manifest in generated project
-const generatedManifest = path.join(OUTPUT_DIR, APP_NAME, `${APP_NAME} Extension`, 'Resources', 'manifest.json')
+const generatedManifest = path.join(
+  OUTPUT_DIR,
+  APP_NAME,
+  `${APP_NAME} Extension`,
+  'Resources',
+  'manifest.json',
+)
 if (!fs.existsSync(generatedManifest)) {
   fail(`Generated extension manifest not found at ${generatedManifest}`)
 }

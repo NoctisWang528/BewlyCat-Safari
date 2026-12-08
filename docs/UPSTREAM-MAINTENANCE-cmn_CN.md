@@ -61,15 +61,15 @@ Safari 版本”类任务时按此执行。
 
 以同步上游 `v1.8.1`、首次 Safari 修订为例：
 
-| 位置 | 值 |
-| --- | --- |
-| 发布 tag / Release | `v1.8.1-safari.1` |
-| `package.json#version` | `1.8.1` |
-| `package.json#safariRevision` | `1` |
-| 生成 manifest `version` | `1.8.1.1` |
-| Xcode `MARKETING_VERSION` | `1.8.1` |
-| Xcode `CURRENT_PROJECT_VERSION` | `1` |
-| 版本提醒文案 / 链接 | `v1.8.1-safari.1`，指向本仓库 Release |
+| 位置                            | 值                                    |
+| ------------------------------- | ------------------------------------- |
+| 发布 tag / Release              | `v1.8.1-safari.1`                     |
+| `package.json#version`          | `1.8.1`                               |
+| `package.json#safariRevision`   | `1`                                   |
+| 生成 manifest `version`         | `1.8.1.1`                             |
+| Xcode `MARKETING_VERSION`       | `1.8.1`                               |
+| Xcode `CURRENT_PROJECT_VERSION` | `1`                                   |
+| 版本提醒文案 / 链接             | `v1.8.1-safari.1`，指向本仓库 Release |
 
 同上游基线的第二次及以后 Safari 修订：递增 `safariRevision` 与
 `CURRENT_PROJECT_VERSION`，manifest 变为 `1.8.1.2`，tag 变为 `v1.8.1-safari.2`。

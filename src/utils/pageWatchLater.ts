@@ -5,10 +5,7 @@ import type {
   PageWatchLaterResponseData,
 } from '~/constants/api'
 import { PAGE_WATCH_LATER_REQUEST, PAGE_WATCH_LATER_RESPONSE } from '~/constants/api'
-import {
-  BEWLY_PAGE_WORLD_FALLBACK_ATTR,
-  BEWLY_PAGE_WORLD_SOURCE,
-} from '~/constants/pageWorld'
+import { BEWLY_PAGE_WORLD_FALLBACK_ATTR, BEWLY_PAGE_WORLD_SOURCE } from '~/constants/pageWorld'
 
 const RESPONSE_TIMEOUT_MS = 15000
 let requestSeq = 0
@@ -20,10 +17,8 @@ export function isPageWatchLaterMethod(method: PropertyKey): method is PageWatch
 function createBridgeError(error: PageWatchLaterError): Error {
   const result = new Error(error.message)
   result.name = error.name || 'Error'
-  if (error.code !== undefined)
-    (result as any).code = error.code
-  if (error.isRiskControl !== undefined)
-    (result as any).isRiskControl = error.isRiskControl
+  if (error.code !== undefined) (result as any).code = error.code
+  if (error.isRiskControl !== undefined) (result as any).isRiskControl = error.isRiskControl
   return result
 }
 
@@ -61,13 +56,14 @@ export function requestPageWatchLater(
     }
 
     function handleMessage(event: MessageEvent) {
-      if (event.source !== window)
-        return
+      if (event.source !== window) return
 
       const { type, source, data } = event.data || {}
-      if (type !== PAGE_WATCH_LATER_RESPONSE
-        || source !== BEWLY_PAGE_WORLD_SOURCE
-        || data?.id !== id) {
+      if (
+        type !== PAGE_WATCH_LATER_RESPONSE ||
+        source !== BEWLY_PAGE_WORLD_SOURCE ||
+        data?.id !== id
+      ) {
         return
       }
 
@@ -83,14 +79,17 @@ export function requestPageWatchLater(
     }
 
     window.addEventListener('message', handleMessage)
-    window.postMessage({
-      type: PAGE_WATCH_LATER_REQUEST,
-      source: BEWLY_PAGE_WORLD_SOURCE,
-      data: {
-        id,
-        method,
-        params,
+    window.postMessage(
+      {
+        type: PAGE_WATCH_LATER_REQUEST,
+        source: BEWLY_PAGE_WORLD_SOURCE,
+        data: {
+          id,
+          method,
+          params,
+        },
       },
-    }, '*')
+      '*',
+    )
   })
 }

@@ -62,52 +62,60 @@ function mountAbout() {
   document.body.append(root)
 
   const app = createApp(About)
-  app.component('Button', defineComponent({
-    setup(_, { slots }) {
-      return () => h('button', slots.default?.())
-    },
-  }))
-  app.component('Tooltip', defineComponent({
-    setup(_, { slots }) {
-      return () => h('div', slots.default?.())
-    },
-  }))
-  app.use(createI18n({
-    legacy: false,
-    locale: 'en',
-    messages: {
-      en: {
-        settings: {
-          contributors_image_failed: 'Failed to load contributors',
-          current_contributors: 'Current contributors',
-          contributors: 'Contributors',
-          copy_environment_info: 'Copy environment info',
-          copy_environment_info_desc: 'Copy environment info for reports',
-          export_settings: 'Export Settings',
-          export_settings_desc: 'Export settings',
-          import_settings: 'Import Settings',
-          links: 'Links',
-          group_environment_info: 'Environment info',
-          environment_info_unknown: 'Unknown',
-          environment_info_copied: 'Copied',
-          environment_info_copy_failed: 'Copy failed',
-          reset_settings: 'Reset Settings',
-          safari_github: 'Safari GitHub',
-          upstream_github: 'Upstream GitHub',
-          environment_browser: 'Browser',
-          environment_browser_version: 'Browser version',
-          environment_bewlycat_version: 'BewlyCat version',
-          open_source_license: 'Open Source License',
-          open_source_license_desc: 'License description',
-          view_full_license: 'View Full License',
-          view_third_party_licenses: 'Third-Party Licenses',
-          third_party_licenses: 'Third-Party Licenses',
-          third_party_licenses_desc: 'Third-party dependencies',
-          third_party_licenses_failed: 'Failed to load third-party licenses',
+  app.component(
+    'Button',
+    defineComponent({
+      setup(_, { slots }) {
+        return () => h('button', slots.default?.())
+      },
+    }),
+  )
+  app.component(
+    'Tooltip',
+    defineComponent({
+      setup(_, { slots }) {
+        return () => h('div', slots.default?.())
+      },
+    }),
+  )
+  app.use(
+    createI18n({
+      legacy: false,
+      locale: 'en',
+      messages: {
+        en: {
+          settings: {
+            contributors_image_failed: 'Failed to load contributors',
+            current_contributors: 'Current contributors',
+            contributors: 'Contributors',
+            copy_environment_info: 'Copy environment info',
+            copy_environment_info_desc: 'Copy environment info for reports',
+            export_settings: 'Export Settings',
+            export_settings_desc: 'Export settings',
+            import_settings: 'Import Settings',
+            links: 'Links',
+            group_environment_info: 'Environment info',
+            environment_info_unknown: 'Unknown',
+            environment_info_copied: 'Copied',
+            environment_info_copy_failed: 'Copy failed',
+            reset_settings: 'Reset Settings',
+            safari_github: 'Safari GitHub',
+            upstream_github: 'Upstream GitHub',
+            environment_browser: 'Browser',
+            environment_browser_version: 'Browser version',
+            environment_bewlycat_version: 'BewlyCat version',
+            open_source_license: 'Open Source License',
+            open_source_license_desc: 'License description',
+            view_full_license: 'View Full License',
+            view_third_party_licenses: 'Third-Party Licenses',
+            third_party_licenses: 'Third-Party Licenses',
+            third_party_licenses_desc: 'Third-party dependencies',
+            third_party_licenses_failed: 'Failed to load third-party licenses',
+          },
         },
       },
-    },
-  }))
+    }),
+  )
   app.mount(root)
 
   return { app, root }
@@ -133,10 +141,12 @@ describe('settings about page', () => {
     expect(root.querySelector('.version-link')?.textContent?.trim()).toBe(SAFARI_TAG)
 
     const links = Array.from(root.querySelectorAll<HTMLAnchorElement>('.link-card'))
-    expect(links.map(link => ({
-      href: link.href,
-      text: link.textContent?.replace(/\s+/g, ' ').trim(),
-    }))).toEqual([
+    expect(
+      links.map((link) => ({
+        href: link.href,
+        text: link.textContent?.replace(/\s+/g, ' ').trim(),
+      })),
+    ).toEqual([
       {
         href: 'https://github.com/NoctisWang528/BewlyCat-Safari',
         text: 'Safari GitHub',
@@ -159,7 +169,9 @@ describe('settings about page', () => {
   })
 
   it('checks Safari releases and shows NEW for a different full tag', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(successfulReleaseResponse(`v${version}-safari.${safariRevision + 1}`))
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(successfulReleaseResponse(`v${version}-safari.${safariRevision + 1}`))
     vi.stubGlobal('fetch', fetchMock)
     const { app, root } = mountAbout()
     await flushReleaseCheck()
@@ -167,16 +179,19 @@ describe('settings about page', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       'https://api.github.com/repos/NoctisWang528/BewlyCat-Safari/releases/latest',
     )
-    expect(root.querySelector<HTMLAnchorElement>('.version-link')?.href)
-      .toBe('https://github.com/NoctisWang528/BewlyCat-Safari/releases')
-    expect(root.querySelector<HTMLAnchorElement>('.new-version-link')?.href)
-      .toBe('https://github.com/NoctisWang528/BewlyCat-Safari/releases')
+    expect(root.querySelector<HTMLAnchorElement>('.version-link')?.href).toBe(
+      'https://github.com/NoctisWang528/BewlyCat-Safari/releases',
+    )
+    expect(root.querySelector<HTMLAnchorElement>('.new-version-link')?.href).toBe(
+      'https://github.com/NoctisWang528/BewlyCat-Safari/releases',
+    )
 
     app.unmount()
   })
 
   it('hides NEW for the exact current tag and when the release check fails', async () => {
-    const fetchMock = vi.fn()
+    const fetchMock = vi
+      .fn()
       .mockResolvedValueOnce(successfulReleaseResponse(SAFARI_TAG))
       .mockRejectedValueOnce(new Error('offline'))
     vi.stubGlobal('fetch', fetchMock)
@@ -207,12 +222,15 @@ describe('settings about page', () => {
     const contributors = root.querySelector<HTMLImageElement>('.contributors-image-link img')
     expect(contributors?.src).toBe('safari-extension://bewlycat/assets/contributors.svg')
 
-    const copyButton = Array.from(root.querySelectorAll('button'))
-      .find(button => button.textContent?.includes('Copy environment info'))
+    const copyButton = Array.from(root.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Copy environment info'),
+    )
     copyButton?.click()
     await Promise.resolve()
 
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining(`BewlyCat-Safari ${SAFARI_VERSION}`))
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining(`BewlyCat-Safari ${SAFARI_VERSION}`),
+    )
     app.unmount()
   })
 })

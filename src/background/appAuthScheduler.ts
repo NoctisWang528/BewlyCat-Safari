@@ -26,8 +26,7 @@ function clearTimer() {
 async function ensureFreshTokens(): Promise<boolean> {
   const tokens = appAuthTokens.value
 
-  if (!tokens.accessToken || !tokens.refreshToken)
-    return false
+  if (!tokens.accessToken || !tokens.refreshToken) return false
 
   if (tokens.refreshTokenExpiresAt && tokens.refreshTokenExpiresAt <= Date.now()) {
     console.warn('[BewlyCat] APP refresh token 已过期，清除授权。')
@@ -35,26 +34,21 @@ async function ensureFreshTokens(): Promise<boolean> {
     return false
   }
 
-  if (!tokens.accessTokenExpiresAt)
-    return true
+  if (!tokens.accessTokenExpiresAt) return true
 
   const shouldRefresh = tokens.accessTokenExpiresAt <= Date.now() + REFRESH_BUFFER
-  if (!shouldRefresh)
-    return true
+  if (!shouldRefresh) return true
 
   // If a refresh is already in progress, wait for it
-  if (refreshPromise)
-    return await refreshPromise
+  if (refreshPromise) return await refreshPromise
 
   // Create a new refresh promise that all concurrent callers share
   refreshPromise = (async () => {
     try {
       const ok = await refreshAppAccessToken()
-      if (!ok)
-        console.warn('[BewlyCat] APP access token 刷新失败，请重新授权。')
+      if (!ok) console.warn('[BewlyCat] APP access token 刷新失败，请重新授权。')
       return ok
-    }
-    finally {
+    } finally {
       refreshPromise = null
     }
   })()
@@ -63,23 +57,24 @@ async function ensureFreshTokens(): Promise<boolean> {
 }
 
 async function registerAlarm(): Promise<boolean> {
-  if (!browser.alarms?.create)
-    return false
+  if (!browser.alarms?.create) return false
   try {
     await browser.alarms.clear(ALARM_NAME).catch(() => {})
     browser.alarms.create(ALARM_NAME, { periodInMinutes: PERIOD_MINUTES })
     return true
-  }
-  catch {
+  } catch {
     return false
   }
 }
 
 function registerInterval() {
   clearTimer()
-  timer = setInterval(() => {
-    void ensureFreshTokens()
-  }, Math.max(CHECK_INTERVAL, MIN_INTERVAL))
+  timer = setInterval(
+    () => {
+      void ensureFreshTokens()
+    },
+    Math.max(CHECK_INTERVAL, MIN_INTERVAL),
+  )
 }
 
 export async function registerAppAuthScheduler() {
@@ -92,8 +87,7 @@ export async function registerAppAuthScheduler() {
 export function wireAppAuthScheduler() {
   if (browser.alarms?.onAlarm) {
     browser.alarms.onAlarm.addListener((alarm) => {
-      if (alarm.name === ALARM_NAME)
-        void ensureFreshTokens()
+      if (alarm.name === ALARM_NAME) void ensureFreshTokens()
     })
   }
 
@@ -117,8 +111,7 @@ export function wireAppAuthScheduler() {
  */
 export async function ensureFreshTokensOnDemand(): Promise<string> {
   const usable = await ensureFreshTokens()
-  if (!usable)
-    return ''
+  if (!usable) return ''
 
   const token = appAuthTokens.value.accessToken
   return token || ''

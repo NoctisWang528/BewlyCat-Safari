@@ -60,13 +60,13 @@ function createCommentRoot(target: CommentTestWindow) {
 }
 
 async function flushThemeTokens() {
-  await new Promise<void>(resolve => queueMicrotask(resolve))
-  await new Promise(resolve => setTimeout(resolve, 0))
+  await new Promise<void>((resolve) => queueMicrotask(resolve))
+  await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
 describe('comment theme tokens', () => {
   afterEach(() => {
-    document.querySelectorAll('iframe').forEach(iframe => iframe.remove())
+    document.querySelectorAll('iframe').forEach((iframe) => iframe.remove())
     vi.restoreAllMocks()
   })
 
@@ -153,9 +153,7 @@ describe('comment theme tokens', () => {
       ...DARK_PALETTE,
       '--bg1': 'rgb(20, 22, 26)',
     }
-    const resolvePalette = vi.fn()
-      .mockReturnValueOnce(DARK_PALETTE)
-      .mockReturnValue(updatedPalette)
+    const resolvePalette = vi.fn().mockReturnValueOnce(DARK_PALETTE).mockReturnValue(updatedPalette)
 
     installCommentThemeTokens(target, resolvePalette)
     await flushThemeTokens()

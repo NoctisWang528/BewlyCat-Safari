@@ -62,14 +62,14 @@ assert(
 
 // 6. 独立设置页和它的 JS 入口必须随扩展打包。
 const optionsPage = manifest.options_ui?.page
-assert(optionsPage === 'dist/options/index.html' && fileExists(path.join(extDir, optionsPage)), 'Safari options page missing')
-assert(fileExists(path.join(extDir, 'dist/options/assets/index.js')), 'Safari options bundle missing')
+assert(
+  optionsPage === 'dist/options/index.html' && fileExists(path.join(extDir, optionsPage)),
+  'Safari options page missing',
+)
+assert(fileExists(path.join(extDir, 'dist/options/index.js')), 'Safari options bundle missing')
 
 // 7. DNR rules exist
-assert(
-  fileExists(path.join(extDir, 'assets/rules.json')),
-  'assets/rules.json missing',
-)
+assert(fileExists(path.join(extDir, 'assets/rules.json')), 'assets/rules.json missing')
 
 // 8. Background configuration exists
 const bg = manifest.background || {}
@@ -91,7 +91,7 @@ if (bg.scripts && !bg.type) {
 
 // 10. Safari should NOT have world: "MAIN" in content_scripts
 const cs = manifest.content_scripts || []
-const mainWorldEntry = cs.find(item => item.world === 'MAIN')
+const mainWorldEntry = cs.find((item) => item.world === 'MAIN')
 assert(!mainWorldEntry, 'Safari manifest must not have world: "MAIN" in content_scripts')
 
 // 11. web_accessible_resources should not use <all_urls>
@@ -116,22 +116,39 @@ assert(
 const flvResource = 'dist/contentScripts/flvPlayer.js'
 const flvPath = path.join(extDir, flvResource)
 assert(fileExists(flvPath), `${flvResource} missing`)
-assert(war.some(entry => entry.resources?.includes(flvResource)), `${flvResource} should be web accessible`)
+assert(
+  war.some((entry) => entry.resources?.includes(flvResource)),
+  `${flvResource} should be web accessible`,
+)
 if (fileExists(flvPath)) {
-  const source = ts.createSourceFile(flvPath, fs.readFileSync(flvPath, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS)
+  const source = ts.createSourceFile(
+    flvPath,
+    fs.readFileSync(flvPath, 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.JS,
+  )
   assert(source.parseDiagnostics.length === 0, `${flvResource} must parse as JavaScript`)
   const exports = source.statements.filter(ts.isExportDeclaration)
-  assert(exports.some(entry => entry.exportClause && ts.isNamedExports(entry.exportClause)
-    && entry.exportClause.elements.some(item => item.name.text === 'flvjs')), `${flvResource} must export flvjs`)
-  assert(!source.statements.some(ts.isImportDeclaration) && !exports.some(entry => entry.moduleSpecifier), `${flvResource} must bundle its dependencies`)
+  assert(
+    exports.some(
+      (entry) =>
+        entry.exportClause &&
+        ts.isNamedExports(entry.exportClause) &&
+        entry.exportClause.elements.some((item) => item.name.text === 'flvjs'),
+    ),
+    `${flvResource} must export flvjs`,
+  )
+  assert(
+    !source.statements.some(ts.isImportDeclaration) &&
+      !exports.some((entry) => entry.moduleSpecifier),
+    `${flvResource} must bundle its dependencies`,
+  )
 }
 
 // 13. Safari manifest should have required permissions
 const permissions = manifest.permissions || []
-assert(
-  permissions.includes('alarms'),
-  'Safari manifest should include alarms permission',
-)
+assert(permissions.includes('alarms'), 'Safari manifest should include alarms permission')
 assert(
   permissions.includes('scripting'),
   'Safari manifest should include scripting permission for content script recovery',
@@ -158,26 +175,28 @@ assert(
 )
 
 // 15. Safari should NOT have match_about_blank (unsupported)
-const hasMatchAboutBlank = cs.some(item => item.match_about_blank === true)
+const hasMatchAboutBlank = cs.some((item) => item.match_about_blank === true)
 assert(
   !hasMatchAboutBlank,
   'Safari manifest content_scripts should not use match_about_blank (unsupported)',
 )
-const isolatedContentScript = cs.find(item =>
+const isolatedContentScript = cs.find((item) =>
   item.js?.includes('./dist/contentScripts/index.global.js'),
 )
 assert(
-  isolatedContentScript?.exclude_matches?.includes('*://www.bilibili.com/match/game*')
-  && isolatedContentScript.exclude_matches.includes('*://www.bilibili.com/toy*'),
+  isolatedContentScript?.exclude_matches?.includes('*://www.bilibili.com/match/game*') &&
+    isolatedContentScript.exclude_matches.includes('*://www.bilibili.com/toy*'),
   'Safari manifest content script should preserve upstream excluded pages',
 )
 
 // 16. Safari content bundle should contain the script-tag injection guard
-const contentBundlePath = path.join(extDir, 'dist/contentScripts/index.global.js')
+const contentBundlePath = path.join(extDir, 'dist/contentScripts/main.js')
+assert(fileExists(contentBundlePath), 'Safari content module missing')
 if (fileExists(contentBundlePath)) {
   const contentCode = fs.readFileSync(contentBundlePath, 'utf8')
-  const hasFallbackReference = contentCode.includes('data-bewly-main-world-fallback')
-    || contentCode.includes('ensureMainWorldInjected')
+  const hasFallbackReference =
+    contentCode.includes('data-bewly-main-world-fallback') ||
+    contentCode.includes('ensureMainWorldInjected')
   assert(
     hasFallbackReference,
     'Safari content bundle should contain script-tag injection reference',
@@ -199,22 +218,20 @@ const jsFilesToScan = [
   path.join(extDir, 'dist/background/index.js'),
   path.join(extDir, 'dist/contentScripts/index.global.js'),
   path.join(extDir, 'dist/contentScripts/inject.global.js'),
-  path.join(extDir, 'dist/options/assets/index.js'),
-  path.join(extDir, 'dist/options/assets/vendor.js'),
+  path.join(extDir, 'dist/options/index.js'),
+  path.join(extDir, 'dist/chunks/vendor.js'),
 ]
 
 for (const file of jsFilesToScan) {
-  if (!fileExists(file))
-    continue
+  if (!fileExists(file)) continue
 
   const code = fs.readFileSync(file, 'utf8')
   for (const flag of vueFeatureFlags) {
-    const flagRegex = new RegExp(`(?<!["'.\\w])${flag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!["'\\w])`)
-    const match = code.match(flagRegex)
-    assert(
-      !match,
-      `${path.relative(root, file)} contains unresolved Vue feature flag: ${flag}`,
+    const flagRegex = new RegExp(
+      `(?<!["'.\\w])${flag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!["'\\w])`,
     )
+    const match = code.match(flagRegex)
+    assert(!match, `${path.relative(root, file)} contains unresolved Vue feature flag: ${flag}`)
   }
 }
 

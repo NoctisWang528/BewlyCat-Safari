@@ -9,15 +9,7 @@
     "tagName": "v${version}"
   },
   "hooks": {
-    "before:init": [
-      "pnpm run lint",
-      "pnpm run typecheck",
-      "pnpm run test",
-      "pnpm run knip"
-    ],
-    "after:bump": [
-      "pnpm run build",
-      "pnpm run validate-safari"
-    ]
+    "before:init": ["pnpm run lint", "pnpm run typecheck", "pnpm run test", "pnpm run knip"],
+    "after:bump": ["pnpm run build", "pnpm run validate-safari"]
   }
 }

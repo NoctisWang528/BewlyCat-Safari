@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import browser from 'webextension-polyfill'
 
-import { setupSettingsStorageCoordinator, shouldUseSettingsCloudSync } from '~/background/settingsStorageCoordinator'
+import {
+  setupSettingsStorageCoordinator,
+  shouldUseSettingsCloudSync,
+} from '~/background/settingsStorageCoordinator'
 import { SETTINGS_STORAGE_IMPORT_MESSAGE } from '~/utils/settingsStorageProtocol'
 
 describe('safari settings storage boundary', () => {
@@ -29,7 +32,11 @@ describe('safari settings storage boundary', () => {
     })
     setupSettingsStorageCoordinator({ cloudSyncAvailable: false })
     const listener = vi.mocked(browser.runtime.onMessage.addListener).mock.calls.at(-1)?.[0] as any
-    await listener({ type: SETTINGS_STORAGE_IMPORT_MESSAGE, data: { settings: { language: 'en' } } }, {}, vi.fn())
+    await listener(
+      { type: SETTINGS_STORAGE_IMPORT_MESSAGE, data: { settings: { language: 'en' } } },
+      {},
+      vi.fn(),
+    )
     expect(sync.get).not.toHaveBeenCalled()
   })
 })

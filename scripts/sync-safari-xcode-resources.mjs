@@ -25,8 +25,7 @@ function fail(message) {
 }
 
 function assertExists(targetPath, message) {
-  if (!fs.existsSync(targetPath))
-    fail(message)
+  if (!fs.existsSync(targetPath)) fail(message)
 }
 
 function collectFiles(baseDir) {
@@ -38,16 +37,13 @@ function collectFiles(baseDir) {
 
     if (stat.isDirectory()) {
       const entries = fs.readdirSync(absolutePath).sort()
-      for (const entry of entries)
-        visit(path.join(relativePath, entry))
+      for (const entry of entries) visit(path.join(relativePath, entry))
       return
     }
 
     const hash = crypto.createHash('sha256')
-    if (stat.isSymbolicLink())
-      hash.update(`symlink:${fs.readlinkSync(absolutePath)}`)
-    else
-      hash.update(fs.readFileSync(absolutePath))
+    if (stat.isSymbolicLink()) hash.update(`symlink:${fs.readlinkSync(absolutePath)}`)
+    else hash.update(fs.readFileSync(absolutePath))
 
     files.set(relativePath.split(path.sep).join('/'), hash.digest('hex'))
   }
@@ -63,7 +59,9 @@ function collectFiles(baseDir) {
 
 function aggregateHash(files) {
   const hash = crypto.createHash('sha256')
-  for (const [relativePath, fileHash] of [...files.entries()].sort(([a], [b]) => a.localeCompare(b)))
+  for (const [relativePath, fileHash] of [...files.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  ))
     hash.update(`${relativePath}\0${fileHash}\n`)
   return hash.digest('hex')
 }
@@ -86,13 +84,18 @@ function compareResources(sourceDir, targetDir, targetLabel) {
   }
 
   if (mismatches.length > 0) {
-    const details = mismatches.slice(0, 20).map(item => `  - ${item}`).join('\n')
+    const details = mismatches
+      .slice(0, 20)
+      .map((item) => `  - ${item}`)
+      .join('\n')
     const remaining = mismatches.length > 20 ? `\n  - ...and ${mismatches.length - 20} more` : ''
     fail(`${targetLabel} is stale:\n${details}${remaining}`)
   }
 
   const digest = aggregateHash(sourceFiles)
-  console.log(`OK: ${targetLabel} matches extension-safari (${sourceFiles.size} files, sha256 ${digest})`)
+  console.log(
+    `OK: ${targetLabel} matches extension-safari (${sourceFiles.size} files, sha256 ${digest})`,
+  )
 }
 
 function syncXcodeResources() {
@@ -135,8 +138,7 @@ function syncXcodeResources() {
     fs.renameSync(stagingDir, xcodeResourcesDir)
     fs.rmSync(backupDir, { recursive: true, force: true })
     resourcesBackedUp = false
-  }
-  catch (error) {
+  } catch (error) {
     if (resourcesBackedUp && !fs.existsSync(xcodeResourcesDir) && fs.existsSync(backupDir))
       fs.renameSync(backupDir, xcodeResourcesDir)
     fs.rmSync(stagingDir, { recursive: true, force: true })
@@ -152,8 +154,7 @@ function readBuildSetting(block, name) {
 }
 
 function resolveBuiltAppPath() {
-  if (process.env.BEWLYCAT_APP_PATH)
-    return path.resolve(process.env.BEWLYCAT_APP_PATH)
+  if (process.env.BEWLYCAT_APP_PATH) return path.resolve(process.env.BEWLYCAT_APP_PATH)
 
   assertExists(
     XCODE_BETA_PATH,
@@ -180,8 +181,7 @@ function resolveBuiltAppPath() {
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     )
-  }
-  catch {
+  } catch {
     fail('xcodebuild could not resolve the containing app build path')
   }
 
@@ -191,8 +191,7 @@ function resolveBuiltAppPath() {
     ? quotedTargetMarker
     : unquotedTargetMarker
   const targetStart = output.indexOf(targetMarker)
-  if (targetStart < 0)
-    fail(`xcodebuild output did not contain settings for target "${APP_NAME}"`)
+  if (targetStart < 0) fail(`xcodebuild output did not contain settings for target "${APP_NAME}"`)
 
   const nextTargetStart = output.indexOf(
     '\nBuild settings for action build and target ',
@@ -228,8 +227,7 @@ function checkBuiltApp() {
 
 const args = new Set(process.argv.slice(2))
 for (const arg of args) {
-  if (arg !== '--check')
-    fail(`unsupported argument: ${arg}`)
+  if (arg !== '--check') fail(`unsupported argument: ${arg}`)
 }
 
 assertExists(
@@ -245,8 +243,7 @@ if (args.has('--check')) {
   compareResources(extensionDir, xcodeResourcesDir, 'Xcode project resources')
   checkBuiltApp()
   console.log('Safari Xcode resource freshness check passed.')
-}
-else {
+} else {
   syncXcodeResources()
   console.log('Safari Xcode resources synchronized without regenerating the project.')
 }

@@ -35,12 +35,15 @@ describe('storageWriteQueue', () => {
   it('serializes concurrent set calls in one context', async () => {
     const order: string[] = []
     let releaseFirst!: () => void
-    mocks.set.mockImplementationOnce(() => new Promise<void>((resolve) => {
-      releaseFirst = () => {
-        order.push('first-done')
-        resolve()
-      }
-    }))
+    mocks.set.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseFirst = () => {
+            order.push('first-done')
+            resolve()
+          }
+        }),
+    )
     mocks.set.mockImplementationOnce(async () => {
       order.push('second-done')
     })
@@ -63,7 +66,9 @@ describe('storageWriteQueue', () => {
 
   it('retries transient Safari Disk I/O errors', async () => {
     mocks.set
-      .mockRejectedValueOnce(new Error('Invalid call to browser.storage.local.set(). Disk I/O error.'))
+      .mockRejectedValueOnce(
+        new Error('Invalid call to browser.storage.local.set(). Disk I/O error.'),
+      )
       .mockResolvedValueOnce(undefined)
 
     await loadGuard()

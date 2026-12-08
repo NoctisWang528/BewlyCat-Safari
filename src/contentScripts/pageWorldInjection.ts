@@ -9,7 +9,7 @@ import {
 } from '~/constants/pageWorld'
 
 const FALLBACK_STATES = ['pending', 'loaded', 'failed'] as const
-type FallbackState = typeof FALLBACK_STATES[number]
+type FallbackState = (typeof FALLBACK_STATES)[number]
 
 function setFallbackAttr(state: FallbackState) {
   document.documentElement.setAttribute(BEWLY_PAGE_WORLD_FALLBACK_ATTR, state)
@@ -17,15 +17,13 @@ function setFallbackAttr(state: FallbackState) {
 
 function getFallbackAttr(): FallbackState | null {
   const val = document.documentElement.getAttribute(BEWLY_PAGE_WORLD_FALLBACK_ATTR)
-  if (val && (FALLBACK_STATES as readonly string[]).includes(val))
-    return val as FallbackState
+  if (val && (FALLBACK_STATES as readonly string[]).includes(val)) return val as FallbackState
   return null
 }
 
 export function ensureMainWorldInjected(timeoutMs = 300) {
   // Already pending, loaded, or failed — never insert twice
-  if (getFallbackAttr())
-    return
+  if (getFallbackAttr()) return
 
   let cleaned = false
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -33,27 +31,21 @@ export function ensureMainWorldInjected(timeoutMs = 300) {
   let scriptInserted = false
 
   function cleanup() {
-    if (cleaned)
-      return
+    if (cleaned) return
     cleaned = true
     window.removeEventListener('message', onPageWorldMessage)
-    if (timer !== undefined)
-      clearTimeout(timer)
-    if (readyTimer !== undefined)
-      clearTimeout(readyTimer)
+    if (timer !== undefined) clearTimeout(timer)
+    if (readyTimer !== undefined) clearTimeout(readyTimer)
   }
 
   function onPageWorldMessage(event: MessageEvent) {
-    if (event.source !== window)
-      return
-    if (event.data?.source !== BEWLY_PAGE_WORLD_SOURCE)
-      return
+    if (event.source !== window) return
+    if (event.data?.source !== BEWLY_PAGE_WORLD_SOURCE) return
 
     if (event.data?.type === BEWLY_PAGE_WORLD_READY) {
       cleanup()
       setFallbackAttr('loaded')
-    }
-    else if (event.data?.type === BEWLY_PAGE_WORLD_FAILED) {
+    } else if (event.data?.type === BEWLY_PAGE_WORLD_FAILED) {
       cleanup()
       setFallbackAttr('failed')
       console.error('[BewlyCat] MAIN world initialization failed:', event.data?.error)
@@ -65,20 +57,21 @@ export function ensureMainWorldInjected(timeoutMs = 300) {
 
   setFallbackAttr('pending')
   // Send PING in case the page-world script already loaded
-  window.postMessage({
-    type: BEWLY_PAGE_WORLD_PING,
-    source: BEWLY_PAGE_WORLD_SOURCE,
-  }, '*')
+  window.postMessage(
+    {
+      type: BEWLY_PAGE_WORLD_PING,
+      source: BEWLY_PAGE_WORLD_SOURCE,
+    },
+    '*',
+  )
 
   timer = setTimeout(() => {
     timer = undefined
 
     // If READY was received in the meantime, onReady already cleaned up
-    if (getFallbackAttr() !== 'pending')
-      return
+    if (getFallbackAttr() !== 'pending') return
 
-    if (scriptInserted)
-      return
+    if (scriptInserted) return
     scriptInserted = true
 
     const script = document.createElement('script')

@@ -34,15 +34,15 @@ describe('comment dark-mode styles', () => {
     expect(commentsScss).toContain('.reply-box .box-normal .reply-box-warp')
     expect(commentsScss).toContain('.bili-rich-textarea')
     expect(commentsScss).toContain('.bili-rich-textarea__inner')
-    expect(commentsScss).toContain('[contenteditable="true"]')
+    expect(commentsScss).toMatch(/\[contenteditable=["']true["']\]/)
     expect(commentsScss).toContain('caret-color: var(--bew-theme-color)')
   })
 
   it('does not retain the light Shadow DOM fallback or ineffective host stylesheet', () => {
     expect(commentPageWorldSource).not.toContain('var(--bew-text-1, #18191c)')
     expect(commentPageWorldSource).not.toContain('global.themeChange')
-    expect(existsSync(
-      join(process.cwd(), 'src/styles/adaptedStyles/shadowDom/comments.scss'),
-    )).toBe(false)
+    expect(
+      existsSync(join(process.cwd(), 'src/styles/adaptedStyles/shadowDom/comments.scss')),
+    ).toBe(false)
   })
 })

@@ -30,16 +30,14 @@ function normalizeAid(value: unknown): number | undefined {
 }
 
 function normalizeBvid(value: unknown): string | undefined {
-  if (typeof value !== 'string')
-    return undefined
+  if (typeof value !== 'string') return undefined
 
   const bvid = value.trim()
   return /^BV[0-9A-Za-z]{6,}$/.test(bvid) ? bvid : undefined
 }
 
 function extractBvidFromUrl(value: unknown): string | undefined {
-  if (typeof value !== 'string')
-    return undefined
+  if (typeof value !== 'string') return undefined
 
   return normalizeBvid(value.match(/\/(BV[0-9A-Za-z]+)/)?.[1])
 }
@@ -49,13 +47,7 @@ export function extractMomentVideoIdentifier(item: any): MomentVideoIdentifier {
   const archive = major?.archive
   const ugcSeason = major?.ugc_season
 
-  const aid = [
-    archive?.aid,
-    ugcSeason?.aid,
-    item?.aid,
-    item?.rid,
-    item?.basic?.rid_str,
-  ]
+  const aid = [archive?.aid, ugcSeason?.aid, item?.aid, item?.rid, item?.basic?.rid_str]
     .map(normalizeAid)
     .find((value): value is number => value !== undefined)
 

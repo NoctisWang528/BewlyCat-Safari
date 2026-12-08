@@ -16,8 +16,7 @@ export function isDnrCoveredRequest(url: string, method: string): boolean {
   let hostname: string
   try {
     hostname = new URL(url).hostname
-  }
-  catch {
+  } catch {
     return false
   }
   return method.toUpperCase() === 'POST' && DNR_COVERED_HOSTS.has(hostname)
@@ -42,7 +41,9 @@ export interface SafariCompatRequestOptions {
  * For non-DNR requests, Origin is removed because ordinary fetch code cannot
  * reliably set it, while a caller-provided Referer is preserved.
  */
-export async function requestWithSafariCompat(input: SafariCompatRequestOptions): Promise<Response> {
+export async function requestWithSafariCompat(
+  input: SafariCompatRequestOptions,
+): Promise<Response> {
   const {
     url,
     method,
@@ -59,8 +60,7 @@ export async function requestWithSafariCompat(input: SafariCompatRequestOptions)
   if (dnrCovered) {
     normalizedHeaders.delete('Origin')
     normalizedHeaders.delete('Referer')
-  }
-  else {
+  } else {
     normalizedHeaders.delete('Origin')
   }
 

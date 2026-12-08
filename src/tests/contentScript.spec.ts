@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { claimContentScriptInitialization, CONTENT_SCRIPT_MATCHES, isContentScriptTargetUrl } from '~/constants/contentScript'
+import {
+  claimContentScriptInitialization,
+  CONTENT_SCRIPT_MATCHES,
+  isContentScriptTargetUrl,
+} from '~/constants/contentScript'
 
 describe('content script configuration', () => {
   it('keeps the generated manifest matches aligned with supported hosts', () => {
