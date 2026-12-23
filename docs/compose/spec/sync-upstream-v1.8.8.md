@@ -14,4 +14,18 @@
 - 验证：`pnpm lint`、`pnpm typecheck`、`pnpm knip`、`pnpm test`（26 文件 /
   205 项）、`pnpm build`、`pnpm validate-safari` 通过。
 
-本地候选等待用户在 Safari 验收。
+候选已构建并替换本机安装版：
+
+- 适配提交 `cac2b5ef`；Xcode Release arm64 构建，版本 `1.8.8 (1)`，
+  Apple Development Team `W5J4JBH2BR`，未 notarize。
+- 已安装至 `/Applications/BewlyCat Safari.app`；严格 `codesign --verify`
+  通过，App 与 Extension 的 Info.plist 均为 `1.8.8 / 1`，内嵌 manifest 为
+  `1.8.8.1`，后台入口为 `./dist/background/index.js`。
+- 181 个资源文件的三方一致性检查通过，sha256 为
+  `5f7a47f1d423bc160d5c2fec9ef89b7f567a99e8e8b0f8514ca048d468b86a3d`。
+  系统插件注册显示 `com.noctiswang528.bewlycat.safari.Extension (1.8.8)`。
+- 按要求替换本地安装版并清理旧应用、BewlyCat Xcode DerivedData、仓库内
+  `.codex` / `.cache`、旧 Chromium/Firefox 构建产物、本次临时校验目录与
+  `* 2` 重复备份文件；保留生成 Xcode 工程、`release/` 资产与最终安装应用。
+- 记录环境：macOS `27.4 (26D5036l)`、Safari `27.4`、Xcode `27.0 (27A5209h)`。
+- 尚未推送、打 tag 或创建 GitHub Release，等待用户在真实 Safari 中验收。
