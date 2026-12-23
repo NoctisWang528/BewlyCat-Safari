@@ -5,16 +5,19 @@ import { useI18n } from 'vue-i18n'
 import { useToast } from 'vue-toastification'
 
 import Dialog from '~/components/Dialog.vue'
+import { useUserRelationScope } from '~/composables/useUserRelationScope'
 import { settings } from '~/logic'
 import { useUserRelationStore } from '~/stores/userRelationStore'
 import api from '~/utils/api'
 import { getCSRF, getUserID, openLinkToNewTab } from '~/utils/main'
+import { isMomentsBlockedUser, normalizeMomentsBlockedUsers } from '~/utils/momentsBlockedUsers'
 
 import type { Video } from '../VideoCard/types'
 import FollowUserConfirmDialog from '../VideoCard/VideoCardContextMenu/components/FollowUserConfirmDialog.vue'
 import UnfollowUserConfirmDialog from '../VideoCard/VideoCardContextMenu/components/UnfollowUserConfirmDialog.vue'
 import type { ContextMenuPanelItem } from '../VideoCard/VideoCardContextMenu/ContextMenuPanel.vue'
 import ContextMenuPanel from '../VideoCard/VideoCardContextMenu/ContextMenuPanel.vue'
+import { videoMenuIcons } from '../VideoCard/VideoCardContextMenu/menuIcons'
 import VideoCardContextMenu from '../VideoCard/VideoCardContextMenu/VideoCardContextMenu.vue'
 import MomentReportDialog from './MomentReportDialog.vue'
 import type { DisplayMoment } from './types'
@@ -42,8 +45,15 @@ const deleting = ref(false)
 let removed = false
 
 const authorMid = computed(() => Number(props.moment.author.mid) || undefined)
+const authorMidStr = computed(() => String(props.moment.author.mid || '').trim())
 const isOwnMoment = computed(() =>
   Boolean(authorMid.value && authorMid.value === userRelationStore.accountMid),
+)
+const canBlockUploader = computed(
+  () => Boolean(authorMid.value && authorMidStr.value) && !isOwnMoment.value,
+)
+const isAuthorBlocked = computed(() =>
+  isMomentsBlockedUser(authorMidStr.value, settings.value.momentsBlockedUsers),
 )
 // 旧缓存没有三点菜单字段，按作者是否为当前账号推断，与 Web 端的展示一致。
 const canDelete = computed(() => props.moment.canDelete ?? isOwnMoment.value)
@@ -71,6 +81,23 @@ function isFollowOptionVisible() {
   )
 }
 
+useUserRelationScope(
+  () => (!props.video && authorMid.value ? [authorMid.value] : []),
+  () => {
+    const mid = authorMid.value
+    if (
+      props.video ||
+      !mid ||
+      !userRelationStore.accountMid ||
+      isOwnMoment.value ||
+      !isFollowOptionVisible()
+    ) {
+      return []
+    }
+    return [mid]
+  },
+)
+
 // 视频动态的打开、复制与关注选项由视频卡片菜单提供，这里只补充非视频动态所需的部分。
 const baseGroups = computed((): ContextMenuPanelItem[][] => {
   if (props.video) return []
@@ -80,7 +107,7 @@ const baseGroups = computed((): ContextMenuPanelItem[][] => {
       {
         key: 'open',
         name: t('video_card.operation.open_in_new_tab'),
-        icon: 'i-solar:square-top-down-bold-duotone',
+        icon: videoMenuIcons.openInNewTab,
         select: () => {
           openLinkToNewTab(props.moment.url)
           emit('close')
@@ -89,7 +116,7 @@ const baseGroups = computed((): ContextMenuPanelItem[][] => {
       {
         key: 'copy',
         name: t('moment_card.copy_link'),
-        icon: 'i-solar:copy-bold-duotone',
+        icon: videoMenuIcons.copyVideoLink,
         select: () => {
           void navigator.clipboard.writeText(props.moment.url)
           emit('close')
@@ -111,15 +138,14 @@ const baseGroups = computed((): ContextMenuPanelItem[][] => {
         ? {
             key: 'unfollow',
             name: t('video_card.operation.unfollow_user'),
-            icon: 'i-solar:user-minus-bold-duotone',
-            color: 'text-orange-500',
+            icon: 'i-tabler-user-minus',
+            danger: true,
             select: () => openDialog('unfollow'),
           }
         : {
             key: 'follow',
             name: t('video_card.operation.follow_user'),
-            icon: 'i-solar:user-plus-bold-duotone',
-            color: 'text-blue-500',
+            icon: videoMenuIcons.followUser,
             select: () => openDialog('follow'),
           },
     ])
@@ -127,14 +153,50 @@ const baseGroups = computed((): ContextMenuPanelItem[][] => {
   return groups
 })
 
+function toggleBlockUploaderMoments() {
+  const mid = authorMidStr.value
+  if (!mid || isOwnMoment.value) return
+  const name = props.moment.author.name || `UID ${mid}`
+  const current = normalizeMomentsBlockedUsers(settings.value.momentsBlockedUsers)
+  if (isMomentsBlockedUser(mid, current)) {
+    settings.value.momentsBlockedUsers = current.filter((user) => user.mid !== mid)
+    toast.info(t('moment_card.unblock_uploader_moments_success', { name }))
+  } else {
+    settings.value.momentsBlockedUsers = [
+      ...current,
+      { mid, name, face: props.moment.author.face || '' },
+    ]
+    toast.success(t('moment_card.block_uploader_moments_success', { name }))
+  }
+  emit('close')
+}
+
 const momentGroups = computed((): ContextMenuPanelItem[][] => [
   [
+    ...(canBlockUploader.value
+      ? [
+          isAuthorBlocked.value
+            ? {
+                key: 'unblock-uploader-moments',
+                name: t('moment_card.unblock_uploader_moments'),
+                icon: 'i-tabler-user-check',
+                select: toggleBlockUploaderMoments,
+              }
+            : {
+                key: 'block-uploader-moments',
+                name: t('moment_card.block_uploader_moments'),
+                icon: videoMenuIcons.blockUser,
+                danger: true,
+                select: toggleBlockUploaderMoments,
+              },
+        ]
+      : []),
     ...(canReport.value
       ? [
           {
             key: 'report',
             name: t('moment_card.report'),
-            icon: 'i-solar:danger-triangle-bold-duotone',
+            icon: 'i-tabler-alert-triangle',
             select: () => openDialog('report'),
           },
         ]
@@ -144,8 +206,8 @@ const momentGroups = computed((): ContextMenuPanelItem[][] => [
           {
             key: 'delete',
             name: t('moment_card.delete'),
-            icon: 'i-solar:trash-bin-trash-bold-duotone',
-            color: 'text-red-500',
+            icon: 'i-tabler-trash',
+            danger: true,
             select: () => openDialog('delete'),
           },
         ]

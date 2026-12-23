@@ -141,7 +141,7 @@ onBeforeUnmount(() => {
 .bew-watch-later-cover__btn--sm {
   width: 24px;
   height: 24px;
-  font-size: 16px;
+  font-size: var(--bew-icon-size-sm);
 }
 
 .bew-watch-later-cover__btn:hover,
@@ -189,7 +189,8 @@ onBeforeUnmount(() => {
 -->
 <style lang="scss">
 .bew-cover-action-host:hover .bew-watch-later-cover__btn,
-.bew-cover-action-host:focus-within .bew-watch-later-cover__btn {
+.bew-cover-action-host:focus-within .bew-watch-later-cover__btn,
+.bew-cover-action-focus-host:focus-visible .bew-watch-later-cover__btn {
   opacity: 1;
   transform: scale(1);
 }

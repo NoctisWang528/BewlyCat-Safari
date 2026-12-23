@@ -7,6 +7,7 @@ import ALink from '~/components/ALink.vue'
 import { useLayoutEditMode } from '~/composables/useLayoutEditMode'
 import { settings } from '~/logic'
 import { useTopBarStore } from '~/stores/topBarStore'
+import { buildNativeFavlistUrl } from '~/utils/favoriteFolderUrl'
 import { getUserID, isInIframe, removeHttpFromUrl } from '~/utils/main'
 import {
   isComponentVisible,
@@ -243,6 +244,7 @@ watch(
     // 弹窗关闭时更新
     if (isLogin.value) {
       if (!newVal) {
+        momentsPopRef.value?.syncVisibleProgress?.()
         await syncMomentsState()
       } else {
         nextTick(() => {
@@ -358,7 +360,7 @@ const shouldShowDivider = computed(() => {
             <TopBarItemEditor component-key="favorites" :title="$t('topbar.favorites')">
               <ALink
                 :class="{ 'white-icon': forceWhiteIcon }"
-                :href="getTopBarItemHref('favorites', `https://space.bilibili.com/${mid}/favlist`)"
+                :href="getTopBarItemHref('favorites', buildNativeFavlistUrl(mid))"
                 :title="$t('topbar.favorites')"
                 type="topBar"
                 :custom-click-event="

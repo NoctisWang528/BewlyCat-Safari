@@ -57,6 +57,14 @@ let focusFrame: number | null = null
 let focusVersion = 0
 let navigationVersion = 0
 let isDisposed = false
+let hasRestoredOriginUrl = false
+
+function restoreOriginUrl() {
+  if (hasRestoredOriginUrl) return
+  hasRestoredOriginUrl = true
+  if (originUrl.value) history.replaceState(null, '', originUrl.value)
+  document.documentElement.classList.remove(BEWLY_IFRAME_DRAWER_HOST_CLASS)
+}
 
 // 计算iframe容器的样式
 const iframeContainerClasses = computed(() => {
@@ -313,8 +321,7 @@ onBeforeUnmount(() => {
 })
 
 onUnmounted(() => {
-  history.replaceState(null, '', originUrl.value)
-  document.documentElement.classList.remove(BEWLY_IFRAME_DRAWER_HOST_CLASS)
+  restoreOriginUrl()
 })
 
 function updateCurrentUrl(e: any) {
@@ -364,6 +371,8 @@ async function handleClose() {
 
   delayCloseTimer.value = setTimeout(() => {
     delayCloseTimer.value = null
+    // 先恢复宿主地址栏并移除抽屉宿主标记，再触发关闭卸载，避免父层重渲染时仍读到抽屉的临时 URL。
+    restoreOriginUrl()
     emit('close')
   }, 300)
 }
@@ -557,7 +566,7 @@ if (!isInIframe()) {
           @click="handleOpenInNewTab"
         >
           <template #left>
-            <i i-mingcute:external-link-line />
+            <i class="bew-control-icon i-tabler-external-link" aria-hidden="true" />
           </template>
           {{ $t('iframe_drawer.open_in_new_tab') }}
           <!-- <div flex="~">
@@ -574,14 +583,14 @@ if (!isInIframe()) {
           @click="handleClose"
         >
           <template #left>
-            <i i-mingcute:close-line />
+            <i class="bew-control-icon i-tabler-x" aria-hidden="true" />
           </template>
           {{ $t('iframe_drawer.close') }}
           <kbd v-if="settings.showDrawerEscHint">Esc</kbd>
         </Button>
         <Button v-else type="error" @click="handleClose">
           <template #left>
-            <i i-mingcute:close-line />
+            <i class="bew-control-icon i-tabler-x" aria-hidden="true" />
           </template>
           {{ $t('iframe_drawer.press_esc_again_to_close') }}
           <kbd v-if="settings.showDrawerEscHint">Esc</kbd>

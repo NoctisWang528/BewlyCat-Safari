@@ -1,8 +1,10 @@
 import { usePreferredDark } from '@vueuse/core'
+import type { ComputedRef } from 'vue'
+import { effectScope } from 'vue'
 
 import { DARK_MODE_BASE_COLOR_CHANGE, IFRAME_DARK_MODE_CHANGE } from '~/constants/globalEvents'
 import { settings } from '~/logic'
-import { isHomePage, setCookie } from '~/utils/main'
+import { isHomePage, isInIframe, setCookie } from '~/utils/main'
 import {
   isFestivalPageUrl,
   isVideoPageGlassStyleEnabled,
@@ -17,6 +19,7 @@ let isRouteWatcherStarted = false
 let isScheduleClockStarted = false
 let lastThemeChangeState: boolean | undefined
 let lastDarkModeBaseColor: string | undefined
+let hasAppliedHostDark = false
 let isBiliDarkSuppressed = false
 let biliDarkObserver: MutationObserver | undefined
 function removeSuppressedBiliDark() {
@@ -175,7 +178,15 @@ function syncBilibiliTheme(isDark: boolean, syncStylesheet: boolean) {
   )
 }
 
-export function useDark() {
+interface DarkState {
+  isDark: ComputedRef<boolean>
+  toggleDark: (e: MouseEvent) => void
+  syncHost: (host?: HTMLElement | null) => void
+}
+
+let darkSingleton: DarkState | undefined
+
+function createDarkState(): DarkState {
   startIframeThemeListener()
   startRouteWatcher()
   startScheduleClock()
@@ -198,8 +209,12 @@ export function useDark() {
   })
   const videoPageThemeOverride = computed(() => resolveVideoPageThemeOverride(currentUrl.value))
   const isPluginHomepage = computed(
-    () => !settings.value.useOriginalBilibiliHomepage && isHomePage(currentUrl.value),
+    () =>
+      !isInIframe() && !settings.value.useOriginalBilibiliHomepage && isHomePage(currentUrl.value),
   )
+  // 是否由插件接管原站页面主题（html/body .dark、theme_style cookie 与 bili_dark 剥离）。
+  // 关闭「适应其他页面样式」后，普通非首页（含开启「视频页跟随浅/深色主题」且无玻璃风格的视频页）
+  // 不再侵入原站页面样式，但插件自身 UI（Dock、顶栏、页内设置弹窗等）仍保持独立的亮/暗色切换能力（#1563）。
   const isThemeManagedPage = computed(
     () =>
       !isBilibiliWebUrl(currentUrl.value) ||
@@ -211,7 +226,6 @@ export function useDark() {
   const isDark = computed(() => {
     if (videoPageThemeOverride.value) return videoPageThemeOverride.value === 'dark'
     if (iframeTheme.value) return iframeTheme.value.isDark
-    if (!isThemeManagedPage.value) return false
     return currentAppColorScheme.value === 'dark'
   })
   const darkModeBaseColor = computed(
@@ -252,18 +266,24 @@ export function useDark() {
    * to prevent some Unocss dark-specific styles from failing to take effect
    */
   function setAppAppearance() {
-    // Check if we should apply selective dark mode (plugin UI only) on festival pages
+    // 活动页或未接管原站样式的页面仅对插件自身容器应用深色，不修改原站 html/body 与 bili_dark。
     const isSelectiveDark =
-      isFestivalPageUrl(currentUrl.value) && settings.value.adaptToOtherPageStyles
+      !isThemeManagedPage.value ||
+      (isFestivalPageUrl(currentUrl.value) && settings.value.adaptToOtherPageStyles)
 
     if (isDark.value) {
       // Always apply dark mode to plugin container
       document.querySelector('#bewly')?.classList.add('dark')
 
-      // Only apply global dark mode if not on festival pages
       if (!isSelectiveDark) {
         document.documentElement.classList.add('dark')
         document.body?.classList.add('dark')
+        hasAppliedHostDark = true
+      } else if (hasAppliedHostDark) {
+        // 运行时从接管模式切回不适配原站时，清理之前由插件挂到宿主文档的 .dark 类。
+        document.documentElement.classList.remove('dark')
+        document.body?.classList.remove('dark')
+        hasAppliedHostDark = false
       }
 
       // 确保深色模式基准颜色被正确应用
@@ -271,11 +291,15 @@ export function useDark() {
     } else {
       document.querySelector('#bewly')?.classList?.remove('dark')
 
-      // Only remove global classes if we're not in selective mode or if we applied them
       if (!isSelectiveDark) {
         document.documentElement.classList.remove('dark')
         document.body?.classList.remove('dark')
         document.documentElement.classList.remove('bili_dark')
+        hasAppliedHostDark = false
+      } else if (hasAppliedHostDark) {
+        document.documentElement.classList.remove('dark')
+        document.body?.classList.remove('dark')
+        hasAppliedHostDark = false
       }
     }
 
@@ -349,7 +373,7 @@ export function useDark() {
       })
 
       transition.ready.then(() => {
-        const isDarkNow = document.documentElement.classList.contains('dark')
+        const isDarkNow = isDark.value
 
         const zIndexStyle = document.createElement('style')
         zIndexStyle.textContent = `
@@ -385,8 +409,37 @@ export function useDark() {
     }
   }
 
+  function syncHost(host?: HTMLElement | null) {
+    const bewlyHost = host ?? document.getElementById('bewly')
+    if (!bewlyHost) return
+    bewlyHost.classList.toggle('dark', isDark.value)
+    if (darkModeBaseColor.value)
+      bewlyHost.style.setProperty('--bew-dark-base-color', darkModeBaseColor.value)
+  }
+
   return {
     isDark,
     toggleDark,
+    syncHost,
   }
+}
+
+/**
+ * 若主题单例在 `#bewly` 创建前就已初始化（如 `index.ts` 开启适配其他页样式），
+ * 在挂载宿主时补同步一次当前 `.dark` 与深色基准色，不重复注册监听或写 cookie。
+ */
+export function syncDarkHostAppearance(host?: HTMLElement | null) {
+  darkSingleton?.syncHost(host)
+}
+
+/**
+ * 共享单例深色状态：避免列表卡片等大量组件调用 useDark() 时重复注册页面级主题监听与 cookie 同步。
+ * 在首次调用时惰性创建于独立 detached effectScope 中，不随首个调用组件卸载而销毁。
+ */
+export function useDark(): Pick<DarkState, 'isDark' | 'toggleDark'> {
+  if (!darkSingleton) {
+    const scope = effectScope(true)
+    darkSingleton = scope.run(createDarkState)!
+  }
+  return darkSingleton
 }

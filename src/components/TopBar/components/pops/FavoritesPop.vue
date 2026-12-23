@@ -17,6 +17,7 @@ import {
   formatUnixDateTime,
   isValidUnixTimestamp,
 } from '~/utils/dataFormatter'
+import { rememberDefaultFavoriteFolderId } from '~/utils/favoriteFolderUrl'
 import { getUserID, removeHttpFromUrl, scrollToTop } from '~/utils/main'
 
 import type { FavoriteCategory, FavoriteResource } from '../../types'
@@ -182,9 +183,10 @@ async function refreshFavoriteData() {
 }
 
 async function getFavoriteCategories(requestVersion?: number) {
+  const uid = getUserID()
   await api.favorite
     .getFavoriteCategories({
-      up_mid: getUserID(),
+      up_mid: uid,
     })
     .then((res) => {
       if (requestVersion !== undefined && requestVersion !== favoriteDataRequestVersion) return
@@ -192,6 +194,7 @@ async function getFavoriteCategories(requestVersion?: number) {
       if (res.code === 0) {
         favoriteCategories.length = 0
         favoriteCategories.push(...res.data.list)
+        rememberDefaultFavoriteFolderId(uid, res.data.list)
       }
     })
 }
@@ -336,35 +339,31 @@ defineExpose({
 
     <main flex="~" flex-1 min-h-0>
       <aside w="140px" h-full overflow="y-auto" flex="shrink-0" p="2">
-        <ul grid="~ cols-1">
-          <li
-            v-for="item in favoriteCategories"
-            :key="item.id"
-            :class="activatedMediaId === item.id ? 'activated-category' : ''"
-            p="y-2 x-4"
-            m="b-1 last:b-0"
-            rounded="$bew-menu-item-radius"
-            cursor="pointer"
-            hover:bg="$bew-fill-2"
-            transition="background-color duration-200, color duration-200, opacity duration-200"
-            @click="changeCategory(item)"
-          >
-            <span
-              :ref="(element) => setCategoryLabelRef(element, item.id)"
-              class="favorite-category-label"
-              :data-category-id="item.id"
-              :title="item.title"
+        <ul class="bew-menu__list">
+          <li v-for="item in favoriteCategories" :key="item.id">
+            <button
+              type="button"
+              class="bew-menu__item favorite-category-item"
+              :aria-pressed="activatedMediaId === item.id"
+              @click="changeCategory(item)"
             >
               <span
-                class="favorite-category-label__text"
-                :class="{
-                  'is-marquee': activatedMediaId === item.id && !!categoryMarqueeStyles[item.id],
-                }"
-                :style="categoryMarqueeStyles[item.id]"
+                :ref="(element) => setCategoryLabelRef(element, item.id)"
+                class="favorite-category-label"
+                :data-category-id="item.id"
+                :title="item.title"
               >
-                {{ item.title }}
+                <span
+                  class="favorite-category-label__text"
+                  :class="{
+                    'is-marquee': activatedMediaId === item.id && !!categoryMarqueeStyles[item.id],
+                  }"
+                  :style="categoryMarqueeStyles[item.id]"
+                >
+                  {{ item.title }}
+                </span>
               </span>
-            </span>
+            </button>
           </li>
         </ul>
       </aside>
@@ -421,7 +420,7 @@ defineExpose({
             hover:bg="$bew-fill-2"
             m="last:b-4"
             p="2"
-            class="group bew-content-card"
+            class="group bew-content-card bew-cover-action-focus-host"
             transition="colors"
             duration-200
           >
@@ -496,8 +495,9 @@ defineExpose({
   opacity: 0.35;
 }
 
-.activated-category {
-  --uno: 'bg-$bew-theme-color text-white';
+.favorite-category-item {
+  min-height: 36px;
+  padding-inline: var(--bew-space-3);
 }
 
 .favorite-pop-meta {
@@ -511,6 +511,7 @@ defineExpose({
 
 .favorite-category-label {
   display: block;
+  width: 100%;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;

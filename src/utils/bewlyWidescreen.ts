@@ -56,7 +56,9 @@ interface BewlyWidescreenState {
   customSidebarWidth: number
   resizeObserver?: ResizeObserver
   mutationObserver?: MutationObserver
-  metadataListener?: () => void
+  danmakuDockObserver?: MutationObserver
+  observedSendingArea?: HTMLElement | null
+  aspectListenersCleanup?: () => void
   resizeSyncFrame?: number
   layoutSyncFrame?: number
   layoutReadyFallbackTimer?: ReturnType<typeof setTimeout>
@@ -90,6 +92,8 @@ const SWITCH_HINT_ID = 'bewly-widescreen-switch-hint'
 export const BEWLY_WIDESCREEN_USER_EXIT = 'bewly-widescreen-user-exit'
 // 宽屏布局完成搬运后派发，供需要等待最终布局的模块（如首页沉浸式模式）使用
 export const BEWLY_WIDESCREEN_APPLIED = 'bewly-widescreen-applied'
+// 评论根节点首次搬入或切集后接管新评论根节点时派发，便于同步校验当前视频评论 oid
+export const BEWLY_WIDESCREEN_COMMENT_MOUNTED = 'bewly-widescreen-comment-mounted'
 const BODY_CLASS = 'bewly-widescreen-active'
 // 宽屏等待与激活期间隐藏底层原生播放页主体容器，避免其被全屏层遮挡时仍被浏览器计入 CLS，
 // 同时不影响挂在 body / #app 顶层的原站弹窗、用户卡片与 #bewly Shadow DOM。
@@ -142,6 +146,7 @@ const SWITCH_HINT_TIMEOUT = 6000
 const PREPARED_LOADING_TIMEOUT = 15_000
 const READY_RETRY_INTERVAL = 200
 const READY_RETRY_MAX = 50
+const PLAYER_SCREEN_READY_TIMEOUT = 1500
 const PAGE_LOAD_FALLBACK_TIMEOUT = 3000
 const SIDEBAR_REFRESH_DELAY = 800
 const SIDEBAR_TOGGLE_IDLE_DELAY = 1000
@@ -179,6 +184,9 @@ let switchHintStyleEl: HTMLStyleElement | null = null
 let switchHintTimer: ReturnType<typeof setTimeout> | undefined
 let readyRetryTimer: ReturnType<typeof setTimeout> | undefined
 let readyMediaCleanup: (() => void) | undefined
+let readyScreenObserver: MutationObserver | undefined
+let readyScreenObservedContainer: HTMLElement | null = null
+let playerScreenWaitStartedAt: number | undefined
 let loadFallbackTimer: ReturnType<typeof setTimeout> | undefined
 let sidebarRefreshTimer: ReturnType<typeof setTimeout> | undefined
 let pageLoadHandler: (() => void) | undefined
@@ -522,6 +530,14 @@ function moveNode(
   const parent = node.parentNode
   if (!parent) return false
 
+  const existing = movedNodes.find((movedNode) => movedNode.node === node)
+  if (existing) {
+    // 节点被原站移回后重新接管时沿用原占位注释，避免重复记录并保持退出时的恢复顺序。
+    if (!existing.placeholder.isConnected) parent.insertBefore(existing.placeholder, node)
+    target.appendChild(node)
+    return true
+  }
+
   const placeholder = document.createComment('bewly-widescreen-placeholder')
   parent.insertBefore(placeholder, node)
   target.appendChild(node)
@@ -626,11 +642,36 @@ function isCommentRootUsable(root: HTMLElement) {
   return hasCommentShadowTree(root)
 }
 
+function getCommentRootAid(root: ParentNode): number | null {
+  const comments =
+    root instanceof HTMLElement && root.matches('bili-comments')
+      ? root
+      : root.querySelector<HTMLElement>('bili-comments')
+  const params = comments?.getAttribute('data-params')
+  const aidText = params?.split(',')[1]?.trim()
+  if (!aidText || !/^\d+$/.test(aidText)) return null
+
+  const aid = Number(aidText)
+  return Number.isSafeInteger(aid) && aid > 0 ? aid : null
+}
+
 function moveCommentRoot(target: HTMLElement, movedNodes: MovedNode[]) {
   // Once mounted, keep the same root. Replacing it in response to a body
   // mutation can race Bilibili's renderer and create another comment editor.
   const existing = findCommentRoot(target)
-  if (existing) return { found: true, changed: false }
+  if (existing) {
+    // 切集期间原站可能清空已搬运的旧评论壳并在底层页面新建评论根节点；
+    // 仅当旧壳已不可用且外部已有可用根节点时接管，避免空白或滞留旧壳。
+    if (!isCommentRootUsable(existing)) {
+      const replacement = findCommentRoot(document, true)
+      if (replacement && isCommentRootUsable(replacement)) {
+        removeMovedNode(existing, movedNodes)
+        const moved = moveNode(replacement, target, movedNodes)
+        return { found: moved, changed: moved }
+      }
+    }
+    return { found: true, changed: false }
+  }
 
   const next = findCommentRoot(document, true)
   if (!next || !isCommentRootUsable(next)) return { found: false, changed: false }
@@ -1087,19 +1128,7 @@ function showWidescreenLoading() {
   loadingIndicator = indicator
 
   const handlePlaying = (event: Event) => {
-    const video = event.target
-    if (
-      video instanceof HTMLVideoElement &&
-      video === getVideoElement() &&
-      !loadingPlayingDismissTimer
-    ) {
-      // 起播后宽屏通常在短暂等待内完成接管；留出宽限避免提前撤掉遮罩暴露未稳定的原生页造成 CLS，
-      // 超过宽限仍未接管时自动解除遮罩，避免长时间听声不见画。
-      loadingPlayingDismissTimer = setTimeout(() => {
-        loadingPlayingDismissTimer = undefined
-        if (!state && loadingIndicator) dismissWidescreenLoadingForPlaying()
-      }, PLAYING_LOADING_DISMISS_DELAY)
-    }
+    if (event.target === getVideoElement()) schedulePlayingLoadingDismiss()
   }
   document.addEventListener('playing', handlePlaying, true)
   loadingPlaybackCleanup = () => {
@@ -1122,9 +1151,16 @@ function showWidescreenLoading() {
   }
 }
 
-function dismissWidescreenLoadingForPlaying() {
-  loadingSuppressedUntilExit = true
-  removeWidescreenLoading()
+function schedulePlayingLoadingDismiss() {
+  if (document.hidden || loadingPlayingDismissTimer !== undefined) return
+
+  // 起播事件和默认模式重试共用一次宽限期。接管过慢时仍要放出画面，避免只听到声音。
+  loadingPlayingDismissTimer = setTimeout(() => {
+    loadingPlayingDismissTimer = undefined
+    if (state || !loadingIndicator) return
+    loadingSuppressedUntilExit = true
+    removeWidescreenLoading()
+  }, PLAYING_LOADING_DISMISS_DELAY)
 }
 
 function removeWidescreenLoading(immediate = false) {
@@ -1284,16 +1320,17 @@ export function prepareBewlyWidescreenLoading() {
   ensureNativePlayerModeGuard()
   if (state || loadingSuppressedUntilExit) return
 
-  const video = getVideoElement()
-  if (video && !video.paused && !video.ended) {
-    loadingSuppressedUntilExit = true
-    removeWidescreenLoading(true)
-    return
-  }
-
   showWidescreenLoading()
+  if (!loadingIndicator || document.hidden) return
 
-  if (!loadingIndicator) return
+  // 后台已起播时，切回前台不一定再收到 playing。重试不能提前撤掉遮罩或重置超时。
+  const video = getVideoElement()
+  if (
+    video?.paused === false &&
+    !video.ended &&
+    video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+  )
+    schedulePlayingLoadingDismiss()
 
   if (!loadingPreparationFallbackTimer) {
     loadingPreparationFallbackTimer = setTimeout(() => {
@@ -1591,8 +1628,7 @@ function injectLayoutStyle() {
       width: 100%;
       min-width: 0;
       min-height: 0;
-      height: var(--bewly-widescreen-player-available-height);
-      flex: 0 1 var(--bewly-widescreen-player-available-height);
+      flex: 1 1 0px;
       overflow: hidden;
     }
 
@@ -1627,6 +1663,7 @@ function injectLayoutStyle() {
       width: min(var(--bewly-widescreen-player-target-width), 100%) !important;
     }
 
+    html.bewly-hide-danmaku-bar #${ROOT_ID} .bewly-widescreen-danmaku-dock,
     #${ROOT_ID} .bewly-widescreen-danmaku-dock:empty {
       display: none;
     }
@@ -3641,13 +3678,12 @@ function setAttrIfChanged(element: HTMLElement, name: string, value: string) {
 
 function syncAspectRatioVars(currentState: BewlyWidescreenState) {
   const video = getVideoElement()
-  const aspect =
-    video?.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9
-  const aspectValue = String(aspect)
+  // 后台恢复或换源时视频尺寸可能短暂为 0。沿用上一次有效比例，首次加载由 CSS 兜底。
+  if (!video?.videoWidth || !video.videoHeight) return
+  const aspectValue = String(video.videoWidth / video.videoHeight)
 
   setCssVarIfChanged(currentState.root, '--bewly-widescreen-aspect', aspectValue)
   setCssVarIfChanged(currentState.root, '--bewly-widescreen-layout-aspect', aspectValue)
-  return aspect
 }
 
 function updateAspectRatio() {
@@ -3842,7 +3878,11 @@ function clearLayoutReadyFallbackTimer(currentState: BewlyWidescreenState) {
 }
 
 function estimateInitialDanmakuDockHeight(currentState: BewlyWidescreenState): number {
-  if (currentState.danmakuDock.childElementCount === 0) return 0
+  if (
+    currentState.danmakuDock.childElementCount === 0 ||
+    document.documentElement.classList.contains('bewly-hide-danmaku-bar')
+  )
+    return 0
   const revision = currentState.root.dataset.playerRevision
   if ((revision === '1' || revision === '2') && window.matchMedia(DANMAKU_DOCK_WIDE_MEDIA).matches)
     return DANMAKU_DOCK_WIDE_HEIGHT
@@ -3863,21 +3903,30 @@ function clearPlayerResizeSync(currentState: BewlyWidescreenState) {
   currentState.resizeSyncFrame = undefined
 }
 
-function schedulePlayerResizeSync(currentState: BewlyWidescreenState) {
-  if (state !== currentState || currentState.resizeSyncFrame !== undefined) return
+function syncPlayerResize(currentState: BewlyWidescreenState) {
+  if (state !== currentState || isPlayerShowingEndingRecommendation()) return
 
-  // 多个布局来源合并为一帧，且只有播放器尺寸真正变化时才通知原站。
-  // 避免每次 ResizeObserver 回调都向整页广播五轮 resize。
+  // 切换发送栏时整列高度不变，原站需要按扣除发送栏后的画面尺寸重新布局。
+  const { width, height } = currentState.playerFrame.getBoundingClientRect()
+  if (width === currentState.lastPlayerWidth && height === currentState.lastPlayerHeight) return
+
+  currentState.lastPlayerWidth = width
+  currentState.lastPlayerHeight = height
+  window.dispatchEvent(new Event('resize'))
+}
+
+function schedulePlayerResizeSync(currentState: BewlyWidescreenState) {
+  // 首次布局由 syncWidescreenLayout 统一通知，搬运选集等操作不能先广播预估尺寸。
+  if (
+    state !== currentState ||
+    currentState.root.dataset.layoutReady !== 'true' ||
+    currentState.resizeSyncFrame !== undefined
+  )
+    return
+
   currentState.resizeSyncFrame = requestAnimationFrame(() => {
     currentState.resizeSyncFrame = undefined
-    if (state !== currentState || isPlayerShowingEndingRecommendation()) return
-
-    const { width, height } = currentState.playerSlot.getBoundingClientRect()
-    if (width === currentState.lastPlayerWidth && height === currentState.lastPlayerHeight) return
-
-    currentState.lastPlayerWidth = width
-    currentState.lastPlayerHeight = height
-    window.dispatchEvent(new Event('resize'))
+    syncPlayerResize(currentState)
   })
 }
 
@@ -3923,10 +3972,11 @@ function syncWidescreenLayout(currentState: BewlyWidescreenState, syncDesc = fal
 
   // 批处理所有几何读取（含简介折叠探测），再集中写入 DOM、CSS 变量与 dataset，
   // 避免单帧内写后即读反复触发强制同步重排。
-  const { sidebarEl, sidebarTop, sidebarDetails, tablist, danmakuDock, playerFrame } = currentState
+  const { sidebarEl, sidebarTop, sidebarDetails, tablist, danmakuDock, playerSlot } = currentState
   const danmakuHeight =
     danmakuDock.childElementCount > 0 ? danmakuDock.getBoundingClientRect().height : 0
-  const playerFrameHeight = playerFrame.getBoundingClientRect().height
+  // 发送栏显隐时，画面高度仍使用上一帧的 CSS 变量，直接从整列高度扣除当前栏高。
+  const playerSlotHeight = playerSlot.getBoundingClientRect().height || window.innerHeight
   const headerHeight = sidebarTop.getBoundingClientRect().height
   const detailsHeight = sidebarDetails.getBoundingClientRect().height
   const tabsHeight = tablist.hidden ? 0 : tablist.getBoundingClientRect().height
@@ -3940,9 +3990,7 @@ function syncWidescreenLayout(currentState: BewlyWidescreenState, syncDesc = fal
   syncAspectRatioVars(currentState)
   setCssVarIfChanged(currentState.root, '--bewly-widescreen-danmaku-height', `${danmakuHeight}px`)
 
-  const availableHeight =
-    playerFrameHeight > 0 ? playerFrameHeight : Math.max(0, window.innerHeight - danmakuHeight)
-  updateSidebarLayoutState(availableHeight)
+  updateSidebarLayoutState(Math.max(0, playerSlotHeight - danmakuHeight))
 
   // 标题换行、UP 信息异步加载和侧栏调宽后，Tab 始终贴在信息栏下方。
   setCssVarIfChanged(sidebarEl, '--bewly-widescreen-header-height', `${headerHeight}px`)
@@ -3967,9 +4015,13 @@ function syncWidescreenLayout(currentState: BewlyWidescreenState, syncDesc = fal
     delete currentState.root.dataset.tabsStuck
   }
   clearSidebarScrollSyncFrame(currentState)
-  revealWidescreenLayout(currentState)
-
-  schedulePlayerResizeSync(currentState)
+  if (currentState.root.dataset.layoutReady === 'true') {
+    schedulePlayerResizeSync(currentState)
+  } else {
+    // 仅首帧在实测栏高生效后立即通知播放器，避免先展示旧尺寸、下一帧再缩放画面。
+    syncPlayerResize(currentState)
+    if (state === currentState) revealWidescreenLayout(currentState)
+  }
 }
 
 function scheduleWidescreenLayoutSync(currentState: BewlyWidescreenState, syncDesc = false) {
@@ -3992,9 +4044,19 @@ function setupAspectObservers(currentState: BewlyWidescreenState) {
     updateAspectRatio()
     scheduleSidebarRefresh()
   }
+  const onVisibilityChange = () => {
+    if (document.hidden) return
+    // 重新排好同一帧内的回调顺序，避免后台挂起的 resize 先读到旧布局。
+    clearPlayerResizeSync(currentState)
+    scheduleWidescreenLayoutSync(currentState)
+    schedulePlayerResizeSync(currentState)
+  }
   document.addEventListener('loadedmetadata', onLoadedMetadata, true)
-  currentState.metadataListener = () =>
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  currentState.aspectListenersCleanup = () => {
     document.removeEventListener('loadedmetadata', onLoadedMetadata, true)
+    document.removeEventListener('visibilitychange', onVisibilityChange)
+  }
 
   currentState.resizeObserver = new ResizeObserver((entries) => {
     const needsDescSync = entries.some(
@@ -4602,8 +4664,52 @@ function setupIdleProgress(currentState: BewlyWidescreenState) {
   }
 }
 
+function isDocumentInBrowserFullscreen() {
+  return !!(
+    document.fullscreenElement ||
+    (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement
+  )
+}
+
+function observeSendingArea(currentState: BewlyWidescreenState) {
+  if (!currentState.danmakuDockObserver) return
+  const sendingArea = currentState.playerFrame.querySelector<HTMLElement>(
+    '.bpx-player-sending-area',
+  )
+  if (!sendingArea || sendingArea === currentState.observedSendingArea) return
+  currentState.observedSendingArea = sendingArea
+  currentState.danmakuDockObserver.observe(sendingArea, { childList: true })
+}
+
 function setupDomRefreshObserver(currentState: BewlyWidescreenState) {
   let titleSyncQueued = false
+  let redockWindowStart = 0
+  let redockCount = 0
+
+  const reclaimDanmakuInputIfNeeded = () => {
+    if (state !== currentState || isDocumentInBrowserFullscreen()) return
+    if (currentState.danmakuDock.querySelector(selectors.danmakuInput.join(','))) return
+
+    const inputBar = findFirst(selectors.danmakuInput, currentState.playerFrame)
+    // 原站 common-helper 延迟初始化或退出全屏时会把发送栏挂回 .bpx-player-sending-area，
+    // 在同一微任务内立即放回发送栏槽位，避免绘制出空槽与画面跳动。
+    if (!inputBar?.closest('.bpx-player-sending-area')) return
+
+    const now = performance.now()
+    if (now - redockWindowStart > 200) {
+      redockWindowStart = now
+      redockCount = 0
+    }
+    if (++redockCount > 4) return
+
+    moveNode(inputBar, currentState.danmakuDock, currentState.movedNodes, true)
+  }
+
+  currentState.danmakuDockObserver = new MutationObserver(() => {
+    reclaimDanmakuInputIfNeeded()
+  })
+  currentState.danmakuDockObserver.observe(currentState.danmakuDock, { childList: true })
+  observeSendingArea(currentState)
 
   currentState.mutationObserver = new MutationObserver((mutations) => {
     if (!state || state !== currentState) return
@@ -4897,6 +5003,7 @@ function syncPlayer(currentState: BewlyWidescreenState, deferLayout = false) {
     const staleDanmakuInput = findFirst(selectors.danmakuInput, currentState.danmakuDock)
     if (staleDanmakuInput) removeMovedNode(staleDanmakuInput, currentState.movedNodes)
     moveDanmakuInput(currentState, deferLayout)
+    observeSendingArea(currentState)
     syncPlayerRevision(currentState)
     if (deferLayout) {
       syncAspectRatioVars(currentState)
@@ -4952,6 +5059,7 @@ function fillSidebar(currentState: BewlyWidescreenState, deferLayout = false) {
   } else {
     clearEmptyPanel(currentState.panels.comment)
     shortenCommentTimes(currentState.panels.comment)
+    if (commentResult.changed) window.dispatchEvent(new Event(BEWLY_WIDESCREEN_COMMENT_MOUNTED))
   }
 
   const danmakuResult = moveOrReplaceNode(
@@ -5060,9 +5168,11 @@ function cleanupState(currentState: BewlyWidescreenState) {
   currentState.sidebarToggleAutoHideCleanup?.()
   currentState.idleProgressCleanup?.()
   currentState.sidebarResizeCleanup?.()
-  currentState.metadataListener?.()
+  currentState.aspectListenersCleanup?.()
   currentState.resizeObserver?.disconnect()
   currentState.mutationObserver?.disconnect()
+  currentState.danmakuDockObserver?.disconnect()
+  currentState.observedSendingArea = null
   currentState.followMenuObserver?.disconnect()
   currentState.descriptionCleanup?.()
   clearLayoutSyncFrame(currentState)
@@ -5087,10 +5197,7 @@ function cleanupState(currentState: BewlyWidescreenState) {
   setTimeout(() => window.dispatchEvent(new Event('resize')), 0)
 }
 
-function isReadyForLayout() {
-  const player = findMovable(selectors.player)
-  if (!player) return false
-
+function hasMediaReadyForLayout(player: HTMLElement) {
   const video = getVideoElement()
   if (video instanceof HTMLVideoElement) {
     return (
@@ -5110,8 +5217,36 @@ function isReadyForLayout() {
   )
 }
 
+function findUnsettledBpxPlayerContainer(player: HTMLElement): HTMLElement | null {
+  const container = player.matches('.bpx-player-container')
+    ? player
+    : player.querySelector<HTMLElement>('.bpx-player-container')
+  if (!container || container.hasAttribute('data-screen')) return null
+  // 原站核心脚本先挂载无 data-screen 的播放器壳体，随后异步安装 common-helper（设置 data-screen
+  // 并把 .bpx-player-sending-bar 重新挂回 .bpx-player-sending-area）。等待其完成后再搬运发送栏。
+  if (!container.querySelector('.bpx-player-sending-bar, .bpx-player-sending-area')) return null
+  return container
+}
+
+function isReadyForLayout(trackScreenWait = false) {
+  const player = findMovable(selectors.player)
+  if (!player || !hasMediaReadyForLayout(player)) return false
+
+  const unsettledContainer = findUnsettledBpxPlayerContainer(player)
+  if (!unsettledContainer) {
+    playerScreenWaitStartedAt = undefined
+    return true
+  }
+
+  if (!trackScreenWait) return false
+
+  const now = Date.now()
+  playerScreenWaitStartedAt ??= now
+  return now - playerScreenWaitStartedAt >= PLAYER_SCREEN_READY_TIMEOUT
+}
+
 export function isBewlyWidescreenReadyForLayout() {
-  return isReadyForLayout()
+  return isReadyForLayout(false)
 }
 
 function applyNow(sidebarPosition: 'left' | 'right' = 'right') {
@@ -5120,6 +5255,7 @@ function applyNow(sidebarPosition: 'left' | 'right' = 'right') {
 
   clearReadyRetryTimer()
   clearReadyMediaListeners()
+  playerScreenWaitStartedAt = undefined
   clearLoadFallbackTimer()
   clearPageLoadHandler()
   waitingForLoad = false
@@ -5235,19 +5371,61 @@ function applyNow(sidebarPosition: 'left' | 'right' = 'right') {
 
 const READY_MEDIA_EVENTS = ['loadedmetadata', 'loadeddata', 'canplay', 'playing'] as const
 
+function clearReadyScreenObserver() {
+  readyScreenObserver?.disconnect()
+  readyScreenObserver = undefined
+  readyScreenObservedContainer = null
+}
+
+function syncReadyScreenObserver() {
+  if (state || (!waitingForLoad && !readyRetryTimer)) {
+    clearReadyScreenObserver()
+    return
+  }
+
+  const player = findMovable(selectors.player)
+  const unsettledContainer = player ? findUnsettledBpxPlayerContainer(player) : null
+  if (!unsettledContainer) {
+    clearReadyScreenObserver()
+    return
+  }
+  if (readyScreenObservedContainer === unsettledContainer && readyScreenObserver) return
+
+  clearReadyScreenObserver()
+  readyScreenObservedContainer = unsettledContainer
+  readyScreenObserver = new MutationObserver(() => {
+    if (state || (!waitingForLoad && !readyRetryTimer)) {
+      clearReadyScreenObserver()
+      return
+    }
+    if (!isReadyForLayout(true)) return
+
+    startAfterPageLoad(pendingSidebarPosition)
+  })
+  readyScreenObserver.observe(unsettledContainer, {
+    attributes: true,
+    attributeFilter: ['data-screen'],
+  })
+}
+
 function clearReadyMediaListeners() {
   readyMediaCleanup?.()
   readyMediaCleanup = undefined
+  clearReadyScreenObserver()
 }
 
 function installReadyMediaListeners() {
+  syncReadyScreenObserver()
   if (readyMediaCleanup) return
 
   const onMediaReady = (event: Event) => {
     if (state || (!waitingForLoad && !readyRetryTimer)) return
     const video = getVideoElement()
     if (video && event.target !== video) return
-    if (!isReadyForLayout()) return
+    if (!isReadyForLayout(true)) {
+      syncReadyScreenObserver()
+      return
+    }
 
     startAfterPageLoad(pendingSidebarPosition)
   }
@@ -5290,7 +5468,6 @@ function clearSidebarRefreshTimer() {
 
 function scheduleReadyRetry(delay = READY_RETRY_INTERVAL) {
   clearReadyRetryTimer()
-  installReadyMediaListeners()
   readyRetryTimer = setTimeout(() => {
     readyRetryTimer = undefined
 
@@ -5298,12 +5475,13 @@ function scheduleReadyRetry(delay = READY_RETRY_INTERVAL) {
 
     if (!canApplyPendingLayout()) return
 
-    if (isReadyForLayout() && applyNow(pendingSidebarPosition)) return
+    if (isReadyForLayout(true) && applyNow(pendingSidebarPosition)) return
 
     readyRetryCount++
     if (readyRetryCount <= READY_RETRY_MAX) scheduleReadyRetry()
     else exitBewlyWidescreen()
   }, delay)
+  installReadyMediaListeners()
 }
 
 function canApplyPendingLayout() {
@@ -5328,7 +5506,7 @@ function startAfterPageLoad(sidebarPosition: 'left' | 'right' = 'right') {
   clearLoadFallbackTimer()
   readyRetryCount = 0
   pendingSidebarPosition = sidebarPosition
-  if (isReadyForLayout() && applyNow(sidebarPosition)) return
+  if (isReadyForLayout(true) && applyNow(sidebarPosition)) return
 
   scheduleReadyRetry()
 }
@@ -5371,7 +5549,7 @@ export function applyBewlyWidescreen(
   }
 
   // 慢图片等非关键资源不应阻塞宽屏；播放器数据就绪即可开始布局。
-  if (document.readyState === 'complete' || isReadyForLayout()) {
+  if (document.readyState === 'complete' || isReadyForLayout(false)) {
     startAfterPageLoad(sidebarPosition)
     return
   }
@@ -5407,6 +5585,7 @@ export function refreshBewlyWidescreenForNavigation() {
 export function exitBewlyWidescreen(options: { userInitiated?: boolean } = {}) {
   clearReadyRetryTimer()
   clearReadyMediaListeners()
+  playerScreenWaitStartedAt = undefined
   clearLoadFallbackTimer()
   clearPageLoadHandler()
   loadingSuppressedUntilExit = false
@@ -5430,4 +5609,31 @@ export function exitBewlyWidescreen(options: { userInitiated?: boolean } = {}) {
 
 export function isBewlyWidescreenActive() {
   return !!state
+}
+
+export function getBewlyWidescreenCommentPanel(): HTMLElement | null {
+  return state?.panels.comment ?? null
+}
+
+/**
+ * 切集时若 B 站在底层原页面新建了对应目标 aid 的评论根节点，直接将其接管到
+ * 宽屏侧栏并丢弃已滞留的旧评论根节点，避免页面保留两套评论组件或继续展示旧评论。
+ */
+export function adoptBewlyWidescreenCommentRootForAid(aid: number): boolean {
+  if (!state) return false
+
+  const replacement = findCommentRoot(document, true)
+  if (!replacement || !isCommentRootUsable(replacement) || getCommentRootAid(replacement) !== aid)
+    return false
+
+  const existing = findCommentRoot(state.panels.comment)
+  if (existing && getCommentRootAid(existing) === aid) return false
+
+  if (existing) removeMovedNode(existing, state.movedNodes)
+  const moved = moveNode(replacement, state.panels.comment, state.movedNodes)
+  if (!moved) return false
+
+  clearEmptyPanel(state.panels.comment)
+  shortenCommentTimes(state.panels.comment)
+  return true
 }

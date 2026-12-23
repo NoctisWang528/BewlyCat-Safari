@@ -3,7 +3,6 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import Button from '~/components/Button.vue'
-import Radio from '~/components/Radio.vue'
 import Select from '~/components/Select.vue'
 import Slider from '~/components/Slider.vue'
 import { originalSettings, settings } from '~/logic'
@@ -17,6 +16,7 @@ import type {
 import SettingsItem from '../../components/SettingsItem.vue'
 import SettingsItemGroup from '../../components/SettingsItemGroup.vue'
 import SettingsItemSubgroup from '../../components/SettingsItemSubgroup.vue'
+import SettingsSwitch from '../../components/SettingsSwitch.vue'
 
 const { t } = useI18n()
 
@@ -111,6 +111,7 @@ const currentPreset = computed<AmbilightPreset | ''>({
 function resetAmbilightSettings() {
   settings.value = {
     ...settings.value,
+    ambilightDarkModeOnly: originalSettings.ambilightDarkModeOnly,
     ambilightScope: originalSettings.ambilightScope,
     ambilightPreset: originalSettings.ambilightPreset,
     ambilightDiffusion: originalSettings.ambilightDiffusion,
@@ -139,20 +140,20 @@ function resetAmbilightSettings() {
       </Button>
     </template>
 
-    <SettingsItem
+    <SettingsSwitch
       :title="t('settings.ambilight.enable')"
-      :badge="t('settings.badge_performance_impact')"
-      right-width="auto"
-    >
-      <template #desc>
-        <span>{{ t('settings.ambilight.enable_desc') }}</span>
-        <span block class="bew-warning-text">{{ t('common.performance_impact_warn') }}</span>
-      </template>
-
-      <Radio v-model="settings.ambilightEnabled" />
-    </SettingsItem>
+      v-model="settings.ambilightEnabled"
+      :desc="t('settings.ambilight.enable_desc')"
+      performance-impact
+    />
 
     <template v-if="settings.ambilightEnabled">
+      <SettingsSwitch
+        :title="t('settings.ambilight.dark_mode_only')"
+        :desc="t('settings.ambilight.dark_mode_only_desc')"
+        v-model="settings.ambilightDarkModeOnly"
+      />
+
       <SettingsItem
         :title="t('settings.ambilight.scope')"
         :desc="t('settings.ambilight.scope_desc')"

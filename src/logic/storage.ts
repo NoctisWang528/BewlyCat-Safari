@@ -34,12 +34,16 @@ import {
   storeLocalWallpaperDataUrl,
 } from '~/utils/localWallpaper'
 import { isInIframe } from '~/utils/main'
+import type { MomentsBlockedUser } from '~/utils/momentsBlockedUsers'
+import { normalizeMomentsBlockedUsers } from '~/utils/momentsBlockedUsers'
 import { normalizePlaybackRate, normalizePlaybackRateStep } from '~/utils/playbackRate'
 import { normalizeVideoScreenshotSubfolder } from '~/utils/videoScreenshotDownload'
 import { normalizeWheelVolumeStep } from '~/utils/wheelVolume'
 
 export type { AppAuthTokens } from './appAuthStorage'
 export { appAuthTokens, defaultAppAuthTokens, resetAppAuthTokens } from './appAuthStorage'
+
+export type VideoPageSurfaceStyle = 'seamless' | 'card'
 
 export interface NoCookieForYouRecommendationState {
   showlistGroups: string[]
@@ -52,6 +56,8 @@ export const noCookieForYouRecommendationState = useStorageLocal<NoCookieForYouR
   { mergeDefaults: true, writeDefaults: false },
 )
 
+export type { MomentsBlockedUser }
+
 export interface MomentsPinnedUser {
   mid: string
   name: string
@@ -62,6 +68,22 @@ export interface MomentsPinnedUser {
 export const momentsPinnedUsers = useStorageLocal<MomentsPinnedUser[]>('momentsPinnedUsers', [], {
   writeDefaults: false,
 })
+
+export interface MomentsPinnedGroup {
+  tagid: number
+  name: string
+}
+
+export const MAX_MOMENTS_PINNED_GROUPS = 2
+
+/** Bewly 动态页横向栏左侧“全部动态”旁的固定关注分组（最多 2 个）；仅保存在本地。 */
+export const momentsPinnedGroups = useStorageLocal<MomentsPinnedGroup[]>(
+  'momentsPinnedGroups',
+  [],
+  {
+    writeDefaults: false,
+  },
+)
 
 /** 动态卡片评论区上次选择的排序（0 最新，1 最热）；默认对齐 B 站原生按热度排序，新展开的评论区沿用该排序。 */
 export const momentCommentSort = useStorageLocal<0 | 1>('momentCommentSort', 1, {
@@ -112,7 +134,7 @@ export interface ShortcutsSettings {
   videoScreenshot?: BaseShortcutSetting // Shift+S
   increasePlaybackRate?: BaseShortcutSetting // +
   decreasePlaybackRate?: BaseShortcutSetting // -
-  resetPlaybackRate?: BaseShortcutSetting // 0
+  resetPlaybackRate?: BaseShortcutSetting // 0（切换播放速度；保留旧键名以兼容用户自定义绑定）
   previousFrame?: BaseShortcutSetting // ,
   nextFrame?: BaseShortcutSetting // .
   replay?: BaseShortcutSetting // Shift+Backspace
@@ -391,6 +413,7 @@ export type AmbilightPreset = 'soft' | 'cinema' | 'vivid'
 
 export interface Settings {
   ambilightEnabled: boolean
+  ambilightDarkModeOnly: boolean
   ambilightScope: AmbilightScope
   ambilightPreset: AmbilightPreset
   ambilightDiffusion: AmbilightDiffusionMode
@@ -525,6 +548,8 @@ export interface Settings {
   // Desktop & Dock
   otherPageTopBarConfig: OtherPageTopBarConfig
   showLayoutEditButton: boolean
+  /** 在 Dock、侧边栏、首页/动态/搜索结果页标签栏与搜索页 Logo 上右键打开快捷设置菜单；关闭后恢复浏览器默认菜单 */
+  enableQuickSettingsMenu: boolean
   videoPageTopBarConfig: VideoPageTopBarConfig
   topBarStyle: TopBarStyle
   showTopBarThemeColorGradient: boolean
@@ -595,6 +620,8 @@ export interface Settings {
   momentsEnableKeywordFilter: boolean
   /** 逗号分隔的动态屏蔽关键词 */
   momentsBlockedKeywords: string
+  /** 动态流中屏蔽的指定 UP 主（仅作用于全部/分组动态，进入该 UP 单独视图仍可见） */
+  momentsBlockedUsers: MomentsBlockedUser[]
   momentsCardOpenMode: MomentsCardOpenMode
   /** 视频投稿动态卡片的独立点击行为；inherit 跟随通用动态卡片设置 */
   momentsVideoCardOpenMode: MomentsVideoCardOpenMode
@@ -629,6 +656,7 @@ export interface Settings {
   videoPageTheme: 'light' | 'dark'
   videoPageGlassStyle: boolean
   videoPageGlassStyleOverlay: boolean
+  videoPageSurfaceStyle: VideoPageSurfaceStyle
   roundedVideoPlayer: boolean
   themeColor: string
   darkModeBaseColor: string // 深色模式基准颜色
@@ -748,7 +776,6 @@ export interface Settings {
   useOriginalBilibiliTopBar: boolean
   useOriginalBilibiliHomepage: boolean
   preventMobileRedirect: boolean
-  enableFirefoxScrollbarRepaint: boolean // 仅 Firefox 包生效
 
   // Video Player
   defaultVideoPlayerMode: DefaultVideoPlayerMode
@@ -760,6 +787,7 @@ export interface Settings {
   bewlyWidescreenDisabledTabs: BewlyWidescreenTabPriorityItem[] // Bewly 宽屏侧栏禁用的标签类别
   defaultDanmakuState: PlayerDefaultState
   defaultCaptionState: PlayerDefaultState
+  hideDanmakuBar: boolean
   skipConciseDanmaku: boolean // 弹幕开关跳过 B 站灰度的“精简弹幕”档位
   lastDanmakuState: boolean
   lastCaptionState: boolean
@@ -773,6 +801,7 @@ export interface Settings {
   videoScreenshotSubfolder: string // 截图保存子目录（相对于浏览器默认下载目录）
   videoScreenshotSaveAs: boolean // 截图下载时每次询问保存位置
   showVideoPipButton: boolean // 显示播放器画中画按钮
+  showFullscreenOnlineCount: boolean // 全屏/网页全屏时在顶部栏显示正在观看人数
 
   // 自动连播总开关
   useBilibiliDefaultAutoPlay: boolean // 使用B站默认自动播放行为（总开关）
@@ -796,6 +825,7 @@ export interface Settings {
   enableDefaultPlaybackRate: boolean // 启用进入视频时的默认倍速，默认关闭
   defaultPlaybackRate: number // 默认倍速值 (0.25-5)
   playbackRateStep: number // 倍速快捷键每次调节的幅度 (0.01-1)
+  enableSteplessPlaybackRate: boolean // 播放器倍速菜单内嵌无级变速滑块
   customFullscreenWheelVolume: boolean // 全屏时接管滚轮音量调节
   fullscreenWheelVolumeStep: number // 全屏滚轮每格调节的音量 (1-50)
   customKeyboardVolume: boolean // 接管播放器上下方向键的音量调节
@@ -829,6 +859,7 @@ export const originalLocalSettings: LocalSettings = {
 
 export const originalSettings: Settings = {
   ambilightEnabled: false,
+  ambilightDarkModeOnly: false,
   ambilightScope: 'page',
   ambilightPreset: 'cinema',
   ambilightDiffusion: 'gaussian',
@@ -942,6 +973,7 @@ export const originalSettings: Settings = {
   // Desktop & Dock
   otherPageTopBarConfig: VideoPageTopBarConfig.AlwaysShow,
   showLayoutEditButton: true,
+  enableQuickSettingsMenu: true,
   videoPageTopBarConfig: VideoPageTopBarConfig.ShowOnScroll,
   topBarStyle: 'default',
   showTopBarThemeColorGradient: true,
@@ -1009,6 +1041,7 @@ export const originalSettings: Settings = {
   momentsHideArticleDynamics: false,
   momentsEnableKeywordFilter: false,
   momentsBlockedKeywords: '',
+  momentsBlockedUsers: [],
   momentsCardOpenMode: 'dialog',
   momentsVideoCardOpenMode: 'inherit',
 
@@ -1037,6 +1070,7 @@ export const originalSettings: Settings = {
   videoPageTheme: 'dark',
   videoPageGlassStyle: false,
   videoPageGlassStyleOverlay: true,
+  videoPageSurfaceStyle: 'seamless',
   roundedVideoPlayer: false,
   themeColor: '#00a1d6',
   darkModeBaseColor: '#2a2d32', // 默认深色模式基准颜色
@@ -1149,7 +1183,6 @@ export const originalSettings: Settings = {
   useOriginalBilibiliTopBar: false,
   useOriginalBilibiliHomepage: false,
   preventMobileRedirect: false,
-  enableFirefoxScrollbarRepaint: false,
 
   // Video Player
   defaultVideoPlayerMode: 'default',
@@ -1161,6 +1194,7 @@ export const originalSettings: Settings = {
   bewlyWidescreenDisabledTabs: [],
   defaultDanmakuState: 'system',
   defaultCaptionState: 'system',
+  hideDanmakuBar: false,
   skipConciseDanmaku: true,
   lastDanmakuState: true,
   lastCaptionState: false,
@@ -1181,6 +1215,7 @@ export const originalSettings: Settings = {
   videoScreenshotSubfolder: '', // 默认保存在浏览器下载根目录
   videoScreenshotSaveAs: false, // 默认直接下载，不弹出保存对话框
   showVideoPipButton: true, // 默认显示播放器画中画按钮
+  showFullscreenOnlineCount: false, // 默认关闭全屏在线人数显示
 
   // 自动连播总开关
   useBilibiliDefaultAutoPlay: true, // 使用B站默认自动播放行为（总开关），默认开启
@@ -1233,6 +1268,7 @@ export const originalSettings: Settings = {
   enableDefaultPlaybackRate: false, // 启用默认倍速，默认关闭
   defaultPlaybackRate: 1, // 默认倍速值 (0.25-5)
   playbackRateStep: 0.25,
+  enableSteplessPlaybackRate: false,
   customFullscreenWheelVolume: false,
   fullscreenWheelVolumeStep: 5,
   customKeyboardVolume: false,
@@ -1523,6 +1559,27 @@ export const settingsReady = new Promise<Settings>((resolve) => {
 
 export const settings = useSettingsStorage(originalSettings, {
   onReady: (value) => resolveSettingsReady(value),
+  debouncedKeys: new Set<keyof Settings>([
+    'localLoudnessTarget',
+    'localLoudnessStrength',
+    'ambilightStrength',
+    'ambilightSmoothing',
+    'ambilightSaturation',
+    'ambilightRange',
+    'ambilightBlur',
+    'ambilightDiffusionDecay',
+    'ambilightDiffusionIterations',
+    'ambilightDiffusionFeather',
+    'frostedGlassBlurIntensity',
+    'wallpaperMaskOpacity',
+    'wallpaperBlurIntensity',
+    'searchPageWallpaperMaskOpacity',
+    'searchPageWallpaperBlurIntensity',
+    'videoCardCoverRatioOneColumn',
+    'videoCardCoverRatioTwoColumns',
+    'commentReplyTreeContainerHeight',
+    'commentAiFilterBatchSize',
+  ]),
   normalize: (value) => {
     const record = value as Record<string, any>
     if (typeof record.enableDefaultPlaybackRate !== 'boolean')
@@ -1535,17 +1592,23 @@ export const settings = useSettingsStorage(originalSettings, {
 
     // 旧配置也补齐新入口，保持菜单按钮与各项的默认可见状态一致。
     const menuConfig = record.videoCardContextMenuConfig
-    if (Array.isArray(menuConfig) && !menuConfig.some((item) => item.key === 'favorite'))
-      menuConfig.push({ key: 'favorite', visible: true })
-    if (Array.isArray(menuConfig) && !menuConfig.some((item) => item.key === 'openInDialog')) {
-      const drawerIndex = menuConfig.findIndex((item) => item.key === 'openInDrawer')
-      menuConfig.splice(drawerIndex === -1 ? menuConfig.length : drawerIndex + 1, 0, {
-        key: 'openInDialog',
-        visible: true,
-      })
+    if (Array.isArray(menuConfig)) {
+      const missing = ['favorite', 'openInDialog', 'customizeMenu'].filter(
+        (key) => !menuConfig.some((item) => item.key === key),
+      )
+      if (missing.length) {
+        const migrated = [...menuConfig]
+        for (const key of missing) {
+          const drawerIndex =
+            key === 'openInDialog' ? migrated.findIndex((item) => item.key === 'openInDrawer') : -1
+          migrated.splice(drawerIndex === -1 ? migrated.length : drawerIndex + 1, 0, {
+            key,
+            visible: true,
+          })
+        }
+        record.videoCardContextMenuConfig = migrated
+      }
     }
-    if (Array.isArray(menuConfig) && !menuConfig.some((item) => item.key === 'customizeMenu'))
-      menuConfig.push({ key: 'customizeMenu', visible: true })
 
     // 旧私信开关同时控制两类私信，拆分后保留原有选择。
     if (typeof record.showPrivateMessageUnreadCount === 'boolean') {
@@ -1611,6 +1674,8 @@ export const settings = useSettingsStorage(originalSettings, {
       record.momentsTabsPosition = originalSettings.momentsTabsPosition
 
     if (typeof record.ambilightEnabled !== 'boolean') record.ambilightEnabled = false
+    if (typeof record.ambilightDarkModeOnly !== 'boolean')
+      record.ambilightDarkModeOnly = originalSettings.ambilightDarkModeOnly
     const validAmbilightScopes: AmbilightScope[] = ['page', 'all', 'letterbox']
     if (typeof record.ambilightFullscreenLetterbox === 'boolean') {
       if (
@@ -1781,10 +1846,15 @@ export const settings = useSettingsStorage(originalSettings, {
     if (typeof record.showLayoutEditButton !== 'boolean')
       record.showLayoutEditButton = originalSettings.showLayoutEditButton
 
+    if (typeof record.enableQuickSettingsMenu !== 'boolean')
+      record.enableQuickSettingsMenu = originalSettings.enableQuickSettingsMenu
+
     if (typeof record.videoPageGlassStyle !== 'boolean')
       record.videoPageGlassStyle = originalSettings.videoPageGlassStyle
     if (typeof record.videoPageGlassStyleOverlay !== 'boolean')
       record.videoPageGlassStyleOverlay = originalSettings.videoPageGlassStyleOverlay
+    if (record.videoPageSurfaceStyle !== 'seamless' && record.videoPageSurfaceStyle !== 'card')
+      record.videoPageSurfaceStyle = originalSettings.videoPageSurfaceStyle
     if (typeof record.roundedVideoPlayer !== 'boolean')
       record.roundedVideoPlayer = originalSettings.roundedVideoPlayer
 
@@ -1871,7 +1941,10 @@ export const settings = useSettingsStorage(originalSettings, {
     ]) {
       Reflect.deleteProperty(record, key)
     }
-    if (record.shortcuts) Reflect.deleteProperty(record.shortcuts, 'listenVideo')
+    if (record.shortcuts && Object.hasOwn(record.shortcuts, 'listenVideo')) {
+      record.shortcuts = { ...record.shortcuts }
+      Reflect.deleteProperty(record.shortcuts, 'listenVideo')
+    }
 
     // 「想看」分组已移除，清理旧版本保存的开关。
     Reflect.deleteProperty(record, 'momentsEnableWantedFilter')
@@ -1957,7 +2030,10 @@ export const settings = useSettingsStorage(originalSettings, {
 
       if (!migratedOrder) continue
 
-      record.customPlayOrderOverrides[context] = migratedOrder
+      record.customPlayOrderOverrides = {
+        ...record.customPlayOrderOverrides,
+        [context]: migratedOrder,
+      }
       record[field] = 'pauseAtEnd'
       migratedLegacyCustomAutoPlay = true
     }
@@ -2009,6 +2085,9 @@ export const settings = useSettingsStorage(originalSettings, {
     if (record.rememberCaptionState === true) record.defaultCaptionState = 'remember'
     Reflect.deleteProperty(record, 'rememberDanmakuState')
     Reflect.deleteProperty(record, 'rememberCaptionState')
+
+    if (typeof record.hideDanmakuBar !== 'boolean')
+      record.hideDanmakuBar = originalSettings.hideDanmakuBar
 
     const validVideoPlayerScrollModes: VideoPlayerScrollMode[] = ['sendingBar', 'playerCenter']
     if (!validVideoPlayerScrollModes.includes(record.videoPlayerScrollMode))
@@ -2107,6 +2186,7 @@ export const settings = useSettingsStorage(originalSettings, {
     Reflect.deleteProperty(record, 'videoPageDarkMode')
 
     if (!['1', '2', '3', '4'].includes(record.momentsGridColumns)) record.momentsGridColumns = '2'
+    record.momentsBlockedUsers = normalizeMomentsBlockedUsers(record.momentsBlockedUsers)
 
     record.commentStaticFilterDisplayMode = normalizeCommentAiFilterDisplayMode(
       record.commentStaticFilterDisplayMode,

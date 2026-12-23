@@ -27,8 +27,6 @@ interface Props {
   removedMessage?: string
   /** 移除/还原请求进行中 */
   removedPending?: boolean
-  /** 等待确认移除：显示「确定/取消」而非「还原」 */
-  removedConfirming?: boolean
   /** 移除遮罩右上角显示「收起」按钮 */
   removedDismissable?: boolean
   isHover: boolean
@@ -61,11 +59,10 @@ interface Props {
 const props = defineProps<Props>()
 const emit = defineEmits<{
   undo: []
-  confirmRemoved: []
-  cancelRemoved: []
   dismissRemoved: []
   imageLoaded: []
   previewFullscreenChange: [isFullscreen: boolean]
+  previewFailed: []
 }>()
 
 // 无任何视频标识的卡片识别不到目标，按钮自然不渲染。
@@ -95,6 +92,7 @@ const isCoverImageLoaded = ref(false)
 const hasActivatedCoverOverlay = ref(false)
 const isLoadingStream = ref<boolean>(false)
 const hasPreviewFrame = ref<boolean>(false)
+const hasPreviewFailed = ref<boolean>(false)
 const isPreviewFullscreen = ref<boolean>(false)
 const showVideoControls = ref<boolean>(false)
 const shouldEnableVideoControls = computed(
@@ -318,6 +316,7 @@ async function setupPreviewVideo(url: string, videoEl: HTMLVideoElement) {
     showControls()
     isLoadingStream.value = true
     hasPreviewFrame.value = false
+    hasPreviewFailed.value = false
     loadVideoWithFallback(videoEl, candidateUrls, {
       signal: previewEvents.signal,
       onBeforeCandidateLoad: () => {
@@ -339,6 +338,10 @@ async function setupPreviewVideo(url: string, videoEl: HTMLVideoElement) {
       onAllFailed: () => {
         isLoadingStream.value = false
         hasPreviewFrame.value = false
+        hasPreviewFailed.value = true
+        showVideoControls.value = false
+        resetVideoElement(videoEl)
+        emit('previewFailed')
       },
     })
   }
@@ -410,6 +413,7 @@ watch(
 
 function deactivatePreview() {
   isActive.value = false
+  hasPreviewFailed.value = false
   stopPreview()
   disposeSwipeSeek()
   if (isPreviewFullscreen.value) {
@@ -430,9 +434,11 @@ function handleCoverMouseEnter() {
   hasActivatedCoverOverlay.value = true
 }
 
-function handleCoverFocusIn() {
+function activateCoverOverlay() {
   hasActivatedCoverOverlay.value = true
 }
+
+defineExpose({ activateCoverOverlay })
 
 function handleCoverImageLoaded() {
   isCoverImageLoaded.value = true
@@ -452,8 +458,16 @@ watch(
 )
 
 watch(
+  () => props.previewVideoUrl,
+  () => {
+    hasPreviewFailed.value = false
+  },
+)
+
+watch(
   () => props.isHover,
   (hovered) => {
+    if (!hovered && !isPreviewFullscreen.value) hasPreviewFailed.value = false
     if (hovered) hasActivatedCoverOverlay.value = true
   },
 )
@@ -468,7 +482,7 @@ watch(previewIdentity, () => {
 
 <template>
   <div
-    class="group/cover bew-cover-action-host"
+    class="bew-cover-action-host"
     :data-layout-edit-target="skeleton ? undefined : 'video-card-cover'"
     :data-layout-settings-menu="skeleton ? undefined : 'BewlyComponents'"
     :data-layout-settings-page="skeleton ? undefined : 'video-card'"
@@ -483,7 +497,7 @@ watch(previewIdentity, () => {
     style="aspect-ratio: 16 / 9; contain: layout style; will-change: auto"
     @mouseenter="handleCoverMouseEnter"
     @mouseleave="isCoverHovered = false"
-    @focusin="handleCoverFocusIn"
+    @focusin="activateCoverOverlay"
   >
     <!-- Skeleton mode（外层容器已提供单层 $bew-skeleton 背景，避免半透明背景双层叠加产生明暗跳变） -->
     <div v-if="skeleton" w-full h-full rounded="$bew-media-radius" style="aspect-ratio: 16 / 9" />
@@ -522,34 +536,7 @@ watch(previewIdentity, () => {
         <p mb-2 color-white text-lg>
           {{ removedMessage || $t('video_card.video_removed') }}
         </p>
-        <div v-if="removedConfirming" flex="~ gap-2 items-center">
-          <Button
-            color="rgba(255,255,255,.35)"
-            text-color="white"
-            size="small"
-            :disabled="removedPending"
-            @click.prevent.stop="emit('confirmRemoved')"
-          >
-            <template #left>
-              <div i-mingcute-check-line text-lg />
-            </template>
-            {{ $t('common.operation.confirm') }}
-          </Button>
-          <Button
-            color="rgba(255,255,255,.35)"
-            text-color="white"
-            size="small"
-            :disabled="removedPending"
-            @click.prevent.stop="emit('cancelRemoved')"
-          >
-            <template #left>
-              <div i-mingcute-close-line text-lg />
-            </template>
-            {{ $t('common.operation.cancel') }}
-          </Button>
-        </div>
         <Button
-          v-else
           color="rgba(255,255,255,.35)"
           text-color="white"
           size="small"
@@ -569,7 +556,9 @@ watch(previewIdentity, () => {
         name="fade"
       >
         <div
-          v-if="isActive && previewVideoUrl && (isHover || isPreviewFullscreen)"
+          v-if="
+            isActive && previewVideoUrl && (isHover || isPreviewFullscreen) && !hasPreviewFailed
+          "
           class="video-card-preview"
           :class="[
             { 'video-card-preview--scrubbable': shouldEnableSwipeSeek },
@@ -688,13 +677,8 @@ watch(previewIdentity, () => {
 
         <div
           v-if="$slots.coverTopLeft"
-          class="video-card-overlay-transform-transition"
-          :class="
-            coverTopLeftAlwaysVisible ? 'opacity-100' : 'opacity-0 group-hover/cover:opacity-100'
-          "
-          :transform="
-            coverTopLeftAlwaysVisible ? 'scale-100' : 'scale-70 group-hover/cover:scale-100'
-          "
+          class="video-card-cover-action"
+          :class="{ 'is-persistent': coverTopLeftAlwaysVisible }"
           pos="absolute top-0 left-0"
           z-2
           @click.stop=""
@@ -704,13 +688,8 @@ watch(previewIdentity, () => {
 
         <div
           v-if="$slots.coverTopRight"
-          class="video-card-overlay-transform-transition"
-          :class="
-            coverTopRightAlwaysVisible ? 'opacity-100' : 'opacity-0 group-hover/cover:opacity-100'
-          "
-          :transform="
-            coverTopRightAlwaysVisible ? 'scale-100' : 'scale-70 group-hover/cover:scale-100'
-          "
+          class="video-card-cover-action"
+          :class="{ 'is-persistent': coverTopRightAlwaysVisible }"
           pos="absolute top-0 right-0"
           z-2
           @click.stop=""
@@ -844,10 +823,18 @@ watch(previewIdentity, () => {
   transition: opacity var(--bew-duration-moderate, 300ms) var(--bew-ease-standard, ease);
 }
 
-.video-card-overlay-transform-transition {
+.video-card-cover-action {
+  opacity: 0;
+  transform: scale(0.7);
   transition:
     opacity var(--bew-duration-moderate, 300ms) var(--bew-ease-standard, ease),
     transform var(--bew-duration-moderate, 300ms) var(--bew-ease-standard, ease);
+
+  &.is-persistent,
+  .bew-cover-action-host:is(:hover, :focus-within) & {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .video-card-playback-progress {
@@ -1014,5 +1001,13 @@ watch(previewIdentity, () => {
   to {
     transform: rotate(360deg);
   }
+}
+</style>
+
+<!-- 主链接作为封面祖先，首次 Tab 聚焦主链接时由非 scoped 规则显露封面操作槽位 -->
+<style lang="scss">
+.bew-cover-action-focus-host:focus-visible .bew-cover-action-host .video-card-cover-action {
+  opacity: 1;
+  transform: scale(1);
 }
 </style>

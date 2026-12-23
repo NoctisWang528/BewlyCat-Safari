@@ -2,6 +2,8 @@
 import type { Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import type { SettingsSecondaryPage } from '../settingsMenuDefinitions'
+import SettingsRelatedLinks from './SettingsRelatedLinks.vue'
 import SettingsSectionHeading from './SettingsSectionHeading.vue'
 
 export interface CategoryPage {
@@ -12,6 +14,7 @@ export interface CategoryPage {
   iconActivated: string
   component: Component
   groupKey?: string
+  related?: SettingsSecondaryPage['related']
   warning?: boolean
   badgeKey?: string
 }
@@ -129,6 +132,7 @@ function handlePageMouseDown(event: MouseEvent) {
         :badge="currentPage.badgeKey ? $t(currentPage.badgeKey) : undefined"
       />
       <Component :is="currentPage.component" :key="currentPage.value" />
+      <SettingsRelatedLinks :items="currentPage?.related?.()" class="mt-$bew-space-6" />
     </section>
   </div>
 </template>
@@ -188,12 +192,18 @@ function handlePageMouseDown(event: MouseEvent) {
     color var(--bew-duration-normal) var(--bew-ease-standard);
 
   &:hover:not(.active) {
-    background: var(--bew-fill-2);
+    background: var(--bew-theme-color-10);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--bew-theme-color-40);
+    outline-offset: -2px;
   }
 
   &.active {
-    color: var(--bew-text-auto);
-    background: var(--bew-theme-color-auto);
+    color: var(--bew-theme-color);
+    background: var(--bew-theme-color-20);
+    font-weight: var(--bew-font-weight-semibold);
   }
 
   > span:last-child {
@@ -203,8 +213,8 @@ function handlePageMouseDown(event: MouseEvent) {
 }
 
 .settings-category-icon {
-  width: 20px;
-  height: 20px;
+  width: var(--bew-icon-size-md);
+  height: var(--bew-icon-size-md);
   flex: 0 0 auto;
   font-size: var(--bew-icon-size-md);
 }

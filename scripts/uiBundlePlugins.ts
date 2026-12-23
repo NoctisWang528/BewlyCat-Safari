@@ -122,6 +122,26 @@ const BASE_GLOBAL_STYLE_ORDER = new Map<string, number>([
   ['styles/fonts.scss', 5],
 ])
 
+// 宿主基础样式的固定级联顺序：codeSplitting 会把 vue-toastification 等双入口共享模块拆入
+// vendor 分块，若按 chunk 顺序拼接宿主样式，库默认样式会落到项目覆盖样式之后（同特异性
+// 规则后者胜出，曾导致 toast 表面被库默认彩色底整块覆盖）。
+// 优先级分段对齐 src/styles/index.ts 与 src/options/main.ts：
+// - 0：第三方宿主基础库样式（vue-toastification）
+// - 1..6：前置基础 token / 主样式 / toast / 字体
+// - 100：未收录模块（adaptedStyles、options.scss、宿主 Vue 组件样式等，保持 chunk 顺序）
+// - 200+：后置覆盖规则（blockAds、removeTopBar）
+const HOST_STYLE_DEFAULT_PRIORITY = 100
+const HOST_GLOBAL_STYLE_ORDER = new Map<string, number>([
+  ['styles/variables.scss', 1],
+  ['styles/hostVariables.scss', 2],
+  ['styles/main.scss', 3],
+  ['styles/toast.scss', 4],
+  ['styles/hostIcons.scss', 5],
+  ['styles/fonts.scss', 6],
+  ['styles/blockAds.scss', 200],
+  ['styles/removeTopBar.scss', 201],
+])
+
 const ICON_RULE_RE = /--un-icon\s*:\s*url\(/
 
 function isInlineOrRawQuery(query: string): boolean {
@@ -203,13 +223,18 @@ interface ModuleInfoLike {
   dynamicImporters?: readonly string[]
 }
 
+interface OrderedCssPart {
+  id: string
+  css: string
+}
+
 function collectOrderedCss(
   chunks: ChunkLike[],
   preferredEntryFile: string,
   cssById: Map<string, string>,
   hasModuleInfo: (id: string) => boolean,
-): string[] {
-  const ordered: string[] = []
+): OrderedCssPart[] {
+  const ordered: OrderedCssPart[] = []
   const seenIds = new Set<string>()
   const sorted = [...chunks].sort((a, b) => {
     const aPreferred = Number(a.fileName === preferredEntryFile)
@@ -223,15 +248,30 @@ function collectOrderedCss(
       if (seenIds.has(moduleId)) continue
       const cssPart = cssById.get(moduleId)
       if (cssPart) {
-        ordered.push(cssPart)
+        ordered.push({ id: moduleId, css: cssPart })
         seenIds.add(moduleId)
       }
     }
   }
   for (const [moduleId, cssPart] of cssById) {
-    if (!seenIds.has(moduleId) && hasModuleInfo(moduleId) && cssPart) ordered.push(cssPart)
+    if (!seenIds.has(moduleId) && hasModuleInfo(moduleId) && cssPart)
+      ordered.push({ id: moduleId, css: cssPart })
   }
   return ordered
+}
+
+function getHostStylePriority(moduleId: string): number {
+  const filePath = normalizePath(moduleId).split('?')[0]
+  if (filePath.endsWith('/vue-toastification/dist/index.css')) return 0
+  if (!filePath.startsWith(SRC_ROOT)) return HOST_STYLE_DEFAULT_PRIORITY
+  return HOST_GLOBAL_STYLE_ORDER.get(filePath.slice(SRC_ROOT.length)) ?? HOST_STYLE_DEFAULT_PRIORITY
+}
+
+function prioritizeHostBaseCss(parts: OrderedCssPart[]): OrderedCssPart[] {
+  return parts
+    .map((part, index) => ({ part, index, priority: getHostStylePriority(part.id) }))
+    .sort((a, b) => a.priority - b.priority || a.index - b.index)
+    .map(({ part }) => part)
 }
 
 function splitTopLevelCssRules(css: string): string[] {
@@ -625,17 +665,11 @@ export function bundleUiStyles(): Plugin[] {
         const getModuleInfo = (id: string) => this.getModuleInfo(id) as ModuleInfoLike | null
         const hasModuleInfo = (id: string) => Boolean(getModuleInfo(id))
 
-        const orderedContentHostCss = collectOrderedCss(
-          chunks,
-          CONTENT_ENTRY_FILE,
-          contentHostCssById,
-          hasModuleInfo,
+        const orderedContentHostCss = prioritizeHostBaseCss(
+          collectOrderedCss(chunks, CONTENT_ENTRY_FILE, contentHostCssById, hasModuleInfo),
         )
-        const orderedOptionsHostCss = collectOrderedCss(
-          chunks,
-          OPTIONS_ENTRY_FILE,
-          optionsHostCssById,
-          hasModuleInfo,
+        const orderedOptionsHostCss = prioritizeHostBaseCss(
+          collectOrderedCss(chunks, OPTIONS_ENTRY_FILE, optionsHostCssById, hasModuleInfo),
         )
 
         if (orderedContentHostCss.length === 0) {
@@ -647,8 +681,14 @@ export function bundleUiStyles(): Plugin[] {
           return
         }
 
-        const contentHostCss = finalizeCss(orderedContentHostCss, 'bewly-content-host-styles.css')
-        const optionsHostCss = finalizeCss(orderedOptionsHostCss, 'bewly-options-host-styles.css')
+        const contentHostCss = finalizeCss(
+          orderedContentHostCss.map((part) => part.css),
+          'bewly-content-host-styles.css',
+        )
+        const optionsHostCss = finalizeCss(
+          orderedOptionsHostCss.map((part) => part.css),
+          'bewly-options-host-styles.css',
+        )
 
         // 计算静态导入可达集合，用于精准划分基础共享样式、入口独占样式与按需懒加载分块样式。
         const reachability = buildStaticReachability(chunks)

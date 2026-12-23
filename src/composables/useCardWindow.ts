@@ -633,10 +633,18 @@ export function useCardWindow(options: {
         bookmarkFrame = undefined
         const root = options.root.value
         if (active && !anchorPending && root) {
-          // 几何缓存未失效时无需重复调用 container.getBoundingClientRect()；ResizeObserver 与 resize 会主动置空缓存。
-          if (cachedContainerTop === null || cachedViewportHeight <= 0) refreshGeometryCache()
+          // 滚动停稳时重测一次容器相对顶部偏移（不发生在滚动热路径），及时修正上方内容增减高度造成的累计漂移。
+          const previousContainerTop = cachedContainerTop
+          const previousViewportHeight = cachedViewportHeight
+          refreshGeometryCache()
+          const geometryShifted =
+            previousContainerTop === null ||
+            previousViewportHeight <= 0 ||
+            cachedContainerTop === null ||
+            Math.abs(cachedContainerTop - previousContainerTop) > 1 ||
+            Math.abs(cachedViewportHeight - previousViewportHeight) > 1
           const scrollTop = readScrollTop(root)
-          if (pendingOffscreenMetricsSync || pendingScrollTrim) {
+          if (geometryShifted || pendingOffscreenMetricsSync || pendingScrollTrim) {
             pendingOffscreenMetricsSync = false
             pendingScrollTrim = false
             pendingSettleRangeSync = false
@@ -731,10 +739,16 @@ export function useCardWindow(options: {
     columns: number,
     lastRow: number,
   ) {
-    const before = mountedRows(previous, columns, lastRow)
-    const after = mountedRows(next, columns, lastRow)
-    for (let row = 0; row <= lastRow; row++) {
-      if (before.has(row) !== after.has(row) && estimatedRows.has(row)) return true
+    if (estimatedRows.size) {
+      const before = mountedRows(previous, columns, lastRow)
+      const after = mountedRows(next, columns, lastRow)
+      // Rows outside both mounted windows stay spacers, regardless of scroll depth.
+      for (const row of before) {
+        if (!after.has(row) && estimatedRows.has(row)) return true
+      }
+      for (const row of after) {
+        if (!before.has(row) && estimatedRows.has(row)) return true
+      }
     }
     const previousSpacers = new Map(
       previous
@@ -1119,5 +1133,12 @@ export function useCardWindow(options: {
     slots.clear()
     measurements.clear()
   })
-  return { ranges, loadingRange, isNearListBottom, setElement, captureSnapshot }
+  return {
+    ranges,
+    loadingRange,
+    isNearListBottom,
+    setElement,
+    captureSnapshot,
+    refreshGeometry: handleResizeUpdate,
+  }
 }

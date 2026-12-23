@@ -71,7 +71,16 @@ function toggle() {
   else show()
 }
 
-onClickOutside(rootRef, () => close())
+onClickOutside(rootRef, (event) => {
+  const path = event.composedPath()
+  if (
+    path.some(
+      (node) => node instanceof HTMLElement && node.classList.contains('user-search-picker__list'),
+    )
+  )
+    return
+  close()
+})
 useEventListener(window, 'resize', () => {
   if (open.value) placePanel()
 })
@@ -91,7 +100,7 @@ defineExpose({ close })
         ref="triggerRef"
         type="button"
         class="bew-segment-control__item bew-segment-control__item--icon"
-        :data-active="open ? 'true' : undefined"
+        :data-active="open || active ? 'true' : undefined"
         :title="label"
         :aria-label="label"
         :aria-expanded="open"
@@ -100,7 +109,7 @@ defineExpose({ close })
       >
         <span
           class="bew-segment-control__icon"
-          :class="active ? 'i-mingcute:filter-2-fill' : 'i-mingcute:filter-2-line'"
+          :class="active ? 'i-tabler-filter-filled' : 'i-tabler-filter'"
           aria-hidden="true"
         />
       </button>
@@ -132,6 +141,7 @@ defineExpose({ close })
 }
 
 .header-filter__panel {
+  container-type: inline-size;
   position: absolute;
   top: calc(100% + var(--bew-space-2));
   z-index: 10;
@@ -143,6 +153,8 @@ defineExpose({ close })
 
 .header-filter__header {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   gap: var(--bew-space-2);
@@ -175,6 +187,9 @@ defineExpose({ close })
 }
 
 :slotted(.header-filter-switch) {
+  color: var(--bew-text-1);
+  font-weight: var(--bew-font-weight-regular);
+  overflow-wrap: anywhere;
   justify-content: space-between;
   width: 100%;
   font-size: var(--bew-font-size-control);
@@ -196,11 +211,15 @@ defineExpose({ close })
   border: 0;
   background: transparent;
   color: var(--bew-theme-color);
+  min-height: 24px;
   font: inherit;
-  font-size: var(--bew-font-size-caption);
+  font-size: var(--bew-font-size-control);
+  font-weight: var(--bew-font-weight-medium);
+  line-height: var(--bew-line-height-control);
   cursor: pointer;
 
-  &:hover {
+  &:hover,
+  &:focus-visible {
     text-decoration: underline;
   }
 }

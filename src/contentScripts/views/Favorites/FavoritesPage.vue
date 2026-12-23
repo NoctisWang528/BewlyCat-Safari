@@ -25,6 +25,7 @@ import { useTopBarStore } from '~/stores/topBarStore'
 import api from '~/utils/api'
 import { localizeBilibiliUrl } from '~/utils/bilibiliLocale'
 import { isValidUnixTimestamp } from '~/utils/dataFormatter'
+import { rememberDefaultFavoriteFolderId } from '~/utils/favoriteFolderUrl'
 import {
   FAVORITE_SEASON_PAGE_SIZE,
   fetchFavoriteSeasonPage,
@@ -71,10 +72,10 @@ const isBatchManaging = ref<boolean>(false)
 const isBatchOperating = ref<boolean>(false)
 const selectedResourceKeys = ref<string[]>([])
 /**
- * 卡片取消收藏遮罩状态：confirming 等待确认（尚未调用接口），removing 取消收藏中，
- * removed 已取消收藏但保留原位可还原，restoring 还原中；记录所属收藏夹以便还原
+ * 卡片取消收藏遮罩状态：removing 取消收藏中，removed 已取消收藏但保留原位可还原，
+ * restoring 还原中；记录所属收藏夹以便还原。点击取消收藏即调用接口，不再二次确认；误删由撤销兜底。
  */
-type RemoveStatus = 'confirming' | 'removing' | 'removed' | 'restoring'
+type RemoveStatus = 'removing' | 'removed' | 'restoring'
 const removeStatuses = reactive(new Map<string, { categoryId: number; status: RemoveStatus }>())
 const targetCategory = ref<CategoryItem>()
 const batchTransferDialogVisible = ref<boolean>(false)
@@ -197,18 +198,18 @@ const itemMenuOptions = computed((): ContextMenuOption[] => {
 
   if (itemMenuTarget.value.type === 'folder') {
     return [
-      { value: 'edit', label: t('favorites.edit_folder'), icon: 'i-tabler:edit' },
+      { value: 'edit', label: t('favorites.edit_folder'), icon: 'i-tabler-pencil' },
       {
         value: 'delete',
         label: t('common.operation.delete'),
-        icon: 'i-tabler:trash',
+        icon: 'i-tabler-trash',
         danger: true,
       },
     ]
   }
 
   return [
-    { value: 'unfav', label: t('favorites.unfavorite'), icon: 'i-tabler:star-off', danger: true },
+    { value: 'unfav', label: t('favorites.unfavorite'), icon: 'i-tabler-star-off', danger: true },
   ]
 })
 
@@ -261,10 +262,14 @@ function initPageAction() {
 }
 
 async function getFavoriteCategories() {
+  const uid = getUserID()
   const res: FavoritesCategoryResult = await api.favorite.getFavoriteCategories({
-    up_mid: getUserID(),
+    up_mid: uid,
   })
-  if (res.code === 0) favoriteCategories.push(...res.data.list)
+  if (res.code === 0) {
+    favoriteCategories.push(...res.data.list)
+    rememberDefaultFavoriteFolderId(uid, res.data.list)
+  }
 }
 
 async function getCollectedFavoriteSeasons() {
@@ -633,13 +638,11 @@ function removeResourcesFromList(
   selectedResourceKeys.value = selectedResourceKeys.value.filter((key) => !selectedKeys.has(key))
 }
 
-/** 批量管理前清理遮罩：已取消收藏的卡片移出列表，避免被再次选中；待确认的直接取消 */
+/** 批量管理前清理遮罩：已取消收藏的卡片移出列表，避免被再次选中 */
 function flushRemovedResources() {
   const keysToRemove = new Set<string>()
   for (const [key, state] of removeStatuses) {
-    if (state.status === 'confirming') {
-      removeStatuses.delete(key)
-    } else if (state.status === 'removed') {
+    if (state.status === 'removed') {
       removeStatuses.delete(key)
       keysToRemove.add(key)
     }
@@ -1105,28 +1108,19 @@ function jumpToLoginPage() {
   location.href = 'https://passport.bilibili.com/login'
 }
 
-// 取消收藏先在卡片上二次确认，确认后才调用接口
-function handleUnfavorite(favoriteResource: FavoriteResource) {
+// 点击即取消收藏，卡片保留在原位并显示可撤销遮罩
+async function handleUnfavorite(favoriteResource: FavoriteResource) {
   const resourceKey = getFavoriteResourceKey(favoriteResource)
   if (!selectedCategory.value || removeStatuses.has(resourceKey)) return
 
-  removeStatuses.set(resourceKey, { categoryId: selectedCategory.value.id, status: 'confirming' })
-}
-
-function cancelUnfavorite(favoriteResource: FavoriteItem) {
-  const resourceKey = getFavoriteResourceKey(favoriteResource)
-  if (removeStatuses.get(resourceKey)?.status === 'confirming') removeStatuses.delete(resourceKey)
-}
-
-async function confirmUnfavorite(favoriteResource: FavoriteItem) {
-  const resourceKey = getFavoriteResourceKey(favoriteResource)
-  const removeState = removeStatuses.get(resourceKey)
-  if (!removeState || removeState.status !== 'confirming') return
-
-  const { categoryId } = removeState
+  const categoryId = selectedCategory.value.id
   const requestVersion = contentRequestVersion
   const accountId = getUserID()
-  removeState.status = 'removing'
+  removeStatuses.set(resourceKey, { categoryId, status: 'removing' })
+  // 从响应式 Map 取代理引用，避免原始对象与 Proxy 比较恒不等且绕过响应式更新
+  const removeState = removeStatuses.get(resourceKey)
+  if (!removeState) return
+
   let success = false
   try {
     const res = await api.favorite.patchDelFavoriteResources({
@@ -1136,15 +1130,33 @@ async function confirmUnfavorite(favoriteResource: FavoriteItem) {
     })
     if (getUserID() !== accountId) return
     if (res.code !== 0) {
-      toast.error(res.message)
+      if (!disposed) toast.error(res.message)
       return
     }
 
     success = true
-    const category = favoriteCategories.find((item) => item.id === categoryId)
-    if (category) category.media_count = Math.max(0, category.media_count - 1)
-    // 卡片保留在原位，显示还原按钮
-    if (requestVersion === contentRequestVersion) removeState.status = 'removed'
+    if (!disposed) {
+      const category = favoriteCategories.find((item) => item.id === categoryId)
+      if (category) category.media_count = Math.max(0, category.media_count - 1)
+      // 卡片保留在原位，显示还原按钮；若期间已切入批量管理，则直接移出避免被再次选中
+      if (
+        requestVersion === contentRequestVersion &&
+        removeStatuses.get(resourceKey) === removeState
+      ) {
+        if (isBatchManaging.value) {
+          removeStatuses.delete(resourceKey)
+          favoriteResources.value = favoriteResources.value.filter(
+            (item) => getFavoriteResourceKey(item) !== resourceKey,
+          )
+          selectedResourceKeys.value = selectedResourceKeys.value.filter(
+            (key) => key !== resourceKey,
+          )
+          hasFilledViewport = false
+        } else {
+          removeState.status = 'removed'
+        }
+      }
+    }
     notifyTopBarFavoritesChanged()
   } catch (error) {
     console.error('取消收藏失败:', error)
@@ -1173,33 +1185,53 @@ async function restoreFavorite(favoriteResource: FavoriteItem) {
     })
     if (getUserID() !== accountId) return
     if (res.code !== 0) {
-      toast.error(res.message)
+      if (!disposed) toast.error(res.message)
       return
     }
 
-    const category = favoriteCategories.find((item) => item.id === categoryId)
-    if (category) category.media_count += 1
-    if (requestVersion === contentRequestVersion) removeStatuses.delete(resourceKey)
+    if (!disposed) {
+      const category = favoriteCategories.find((item) => item.id === categoryId)
+      if (category) category.media_count += 1
+      if (
+        requestVersion === contentRequestVersion &&
+        removeStatuses.get(resourceKey) === removeState
+      )
+        removeStatuses.delete(resourceKey)
+    }
     notifyTopBarFavoritesChanged()
   } catch (error) {
     console.error('重新收藏失败:', error)
   } finally {
-    if (removeState.status === 'restoring') removeState.status = 'removed'
+    if (removeStatuses.get(resourceKey) === removeState && removeState.status === 'restoring')
+      removeState.status = 'removed'
   }
+}
+
+// 收起已取消收藏的占位卡片：条目已从服务器移除，这里仅移出本地列表并清除状态
+// 仅在取消收藏已完成（removed）时可收起，避免请求进行中收起导致状态不一致
+function dismissRemovedFavorite(favoriteResource: FavoriteItem) {
+  const resourceKey = getFavoriteResourceKey(favoriteResource)
+  if (removeStatuses.get(resourceKey)?.status !== 'removed') return
+
+  const next = favoriteResources.value.filter(
+    (item) => getFavoriteResourceKey(item) !== resourceKey,
+  )
+  if (next.length !== favoriteResources.value.length) {
+    favoriteResources.value = next
+    hasFilledViewport = false
+  }
+  removeStatuses.delete(resourceKey)
 }
 
 function getFavoriteRemovedState(item: FavoriteItem): VideoCardRemovedState | undefined {
   const removeState = removeStatuses.get(getFavoriteResourceKey(item))
   if (!removeState) return undefined
 
-  const confirming = removeState.status === 'confirming' || removeState.status === 'removing'
   return {
-    message: confirming ? t('favorites.unfavorite_item_confirm') : t('favorites.unfavorited'),
-    confirming,
-    pending: removeState.status === 'removing' || removeState.status === 'restoring',
-    onConfirm: () => void confirmUnfavorite(item),
-    onCancel: () => cancelUnfavorite(item),
+    message: t('favorites.unfavorited'),
+    pending: removeState.status !== 'removed',
     onUndo: () => void restoreFavorite(item),
+    onDismiss: removeState.status === 'removed' ? () => dismissRemovedFavorite(item) : undefined,
   }
 }
 
@@ -1336,7 +1368,7 @@ function transformFavoriteArticle(item: FavoriteArticle) {
                   :title="t('favorites.clear_search')"
                   @click="clearSearchKeyword"
                 >
-                  <span i-mingcute:close-line aria-hidden="true" />
+                  <span class="bew-control-icon i-tabler-x" aria-hidden="true" />
                 </button>
               </template>
             </Input>
@@ -1736,12 +1768,21 @@ function transformFavoriteArticle(item: FavoriteArticle) {
                 }"
               >
                 <button
+                  type="button"
                   class="category-nav-item category-nav-item--folder"
                   :class="{
+                    'category-nav-item--reserve-more':
+                      !isManagingFolder && item.id === defaultFolderId,
                     active: !isManagingFolder && selectedCategory?.id === item.id,
                     selected: isManagingFolder && selectedFolderIds.includes(item.id),
                     locked: isManagingFolder && item.id === defaultFolderId,
                   }"
+                  :aria-current="
+                    !isManagingFolder && selectedCategory?.id === item.id ? 'true' : undefined
+                  "
+                  :aria-disabled="
+                    isManagingFolder && item.id === defaultFolderId ? 'true' : undefined
+                  "
                   :disabled="isFullPageLoading"
                   @click="handleCategoryItemClick(item)"
                 >
@@ -1781,6 +1822,7 @@ function transformFavoriteArticle(item: FavoriteArticle) {
                 </button>
                 <button
                   v-if="!isManagingFolder && item.id !== defaultFolderId"
+                  type="button"
                   class="item-more-btn"
                   :disabled="isFullPageLoading"
                   :aria-label="t('favorites.sidebar_manage')"
@@ -1792,11 +1834,6 @@ function transformFavoriteArticle(item: FavoriteArticle) {
                 >
                   <span i-mingcute:more-2-line />
                 </button>
-                <span
-                  v-else-if="!isManagingFolder"
-                  class="item-more-placeholder"
-                  aria-hidden="true"
-                />
               </li>
             </ul>
 
@@ -1812,11 +1849,15 @@ function transformFavoriteArticle(item: FavoriteArticle) {
                 }"
               >
                 <button
+                  type="button"
                   class="category-nav-item"
                   :class="{
                     active: !isManagingSeason && selectedSeason?.id === item.id,
                     selected: isManagingSeason && selectedSeasonIds.includes(item.id),
                   }"
+                  :aria-current="
+                    !isManagingSeason && selectedSeason?.id === item.id ? 'true' : undefined
+                  "
                   :disabled="isFullPageLoading"
                   @click="handleSeasonItemClick(item)"
                 >
@@ -1833,6 +1874,7 @@ function transformFavoriteArticle(item: FavoriteArticle) {
                 </button>
                 <button
                   v-if="!isManagingSeason"
+                  type="button"
                   class="item-more-btn"
                   :disabled="isFullPageLoading"
                   :aria-label="t('favorites.sidebar_manage')"
@@ -2184,7 +2226,7 @@ function transformFavoriteArticle(item: FavoriteArticle) {
 
 .category-item {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   width: 100%;
   border-radius: var(--bew-interactive-radius);
   transition:
@@ -2209,17 +2251,14 @@ function transformFavoriteArticle(item: FavoriteArticle) {
   background: var(--favorites-sidebar-active);
 }
 
-.item-more-btn,
-.item-more-placeholder {
-  flex: 0 0 auto;
-  width: var(--bew-control-item-height);
-  height: var(--bew-control-item-height);
-  margin-right: var(--bew-space-1);
-}
-
 .item-more-btn {
   display: grid;
   place-items: center;
+  flex: 0 0 auto;
+  align-self: center;
+  width: var(--bew-control-item-height);
+  height: var(--bew-control-item-height);
+  margin-right: var(--bew-space-1);
   padding: 0;
   overflow: hidden;
   color: var(--favorites-sidebar-text-subtle);
@@ -2249,8 +2288,8 @@ function transformFavoriteArticle(item: FavoriteArticle) {
   gap: var(--bew-space-2);
   align-items: center;
   width: 100%;
-  min-height: var(--bew-control-height);
-  padding: 0 var(--bew-space-3);
+  min-height: 40px;
+  padding: var(--bew-space-2) var(--bew-space-3);
   color: var(--favorites-sidebar-text-muted);
   font-size: var(--bew-font-size-control);
   font-weight: var(--bew-font-weight-medium);
@@ -2259,6 +2298,11 @@ function transformFavoriteArticle(item: FavoriteArticle) {
   border: 0;
   border-radius: var(--bew-interactive-radius);
   background: transparent;
+}
+
+.category-nav-item--reserve-more {
+  // 默认收藏夹无更多菜单按钮，将对齐留白吸收到主按钮右侧内边距，让整行宽度均可点击。
+  padding-right: calc(var(--bew-space-3) + var(--bew-control-item-height) + var(--bew-space-1));
 }
 
 .category-nav-item {

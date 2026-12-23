@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 
+import { getTopBarItemHref } from '~/components/TopBar/composables/useTopBarInteraction'
 import { settings } from '~/logic'
+import { buildNativeFavlistUrl } from '~/utils/favoriteFolderUrl'
 import { getUserID } from '~/utils/main'
 
 const emit = defineEmits<{
@@ -23,7 +25,7 @@ const list = computed((): { name: string; url: string; icon: string; bewlyKey?: 
   },
   {
     name: t('topbar.favorites'),
-    url: `//space.bilibili.com/${getUserID() ?? ''}/favlist`,
+    url: buildNativeFavlistUrl(getUserID()),
     icon: 'i-mingcute:star-line',
     bewlyKey: 'favorites',
   },
@@ -62,7 +64,7 @@ const list = computed((): { name: string; url: string; icon: string; bewlyKey?: 
     <ALink
       v-for="item in list"
       :key="item.name"
-      :href="item.url"
+      :href="item.bewlyKey ? getTopBarItemHref(item.bewlyKey, item.url) : item.url"
       type="topBar"
       :custom-click-event="
         !!item.bewlyKey &&

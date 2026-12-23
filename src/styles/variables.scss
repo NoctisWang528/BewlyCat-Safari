@@ -275,7 +275,8 @@
   --bew-success-color-80: color-mix(in oklab, var(--bew-success-color), transparent 20%);
   --bew-success-color-90: color-mix(in oklab, var(--bew-success-color), transparent 10%);
 
-  --bew-warning-color: #f59e0b;
+  --bew-warning-color: #f97316;
+  --bew-warning-text-color: #c2410c;
   --bew-warning-color-10: color-mix(in oklab, var(--bew-warning-color), transparent 90%);
   --bew-warning-color-20: color-mix(in oklab, var(--bew-warning-color), transparent 80%);
   --bew-warning-color-30: color-mix(in oklab, var(--bew-warning-color), transparent 70%);
@@ -357,7 +358,7 @@
   --bew-elevated-solid: hsl(0 0% 100%);
   --bew-elevated-solid-hover: hsl(0 0% 85%);
   --bew-elevated-alt-solid: var(--bew-content-alt-solid);
-  --bew-elevated-alt-solid-hover: var(--bew-content-alt-alt-solid-hover);
+  --bew-elevated-alt-solid-hover: var(--bew-content-alt-solid-hover);
   // #endregion
   // #endregion
 
@@ -429,6 +430,7 @@
 
   --bew-text-auto: black;
   --bew-text-1: hsl(220 13% 95%);
+  --bew-warning-text-color: #fb923c;
   --bew-text-2: hsl(220 13% 85% / 90%);
   --bew-text-3: hsl(220 13% 75% / 75%);
   --bew-text-4: hsl(220 13% 65% / 55%);
@@ -497,11 +499,6 @@
   // IP标签背景色 - 暗色模式
   --bew-ip-tag-bg: var(--bew-fill-1);
   --bew-ip-tag-text: var(--bew-text-3);
-}
-
-:root.dark.bewly-design.forceDark,
-:host(.dark.bewly-design.forceDark) {
-  --bew-filter-force-dark: invert(0.98) hue-rotate(180deg) brightness(1.1);
 }
 
 :host(.disable-frosted-glass),

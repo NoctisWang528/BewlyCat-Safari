@@ -50,12 +50,16 @@ const monitoredPlaybackRateVideos = new WeakSet<HTMLVideoElement>()
 const PLAYBACK_RATE_MENU_ITEM_SELECTOR =
   '.bpx-player-ctrl-playbackrate-menu-item, .bilibili-player-video-btn-speed-menu-list, .squirtle-speed-select-list-item'
 const VIDEO_RETRY_MAX_ATTEMPTS = 30
+const PLAYBACK_RATE_STABLE_DELAY_MS = 1500
 let applyRateRetryCount = 0
 let applyRateRetryTimer: number | undefined
 let rateMonitorRetryCount = 0
 let rateMonitorRetryTimer: number | undefined
 let manualPlaybackRateNavigationKey: string | null = null
 let playbackRateManualClickMonitored = false
+let stableNonOnePlaybackRate: { navigationKey: string; rate: number } | null = null
+let pendingStablePlaybackRateTimer: number | undefined
+let playbackRateToggleMonitorInstalled = false
 let autoExitRetryCount = 0
 let autoExitRetryTimer: number | undefined
 
@@ -245,6 +249,41 @@ function schedulePlayerModeEffect(effect: () => void, delay: number, signal?: Ab
   signal?.addEventListener('abort', cancel, { once: true })
 }
 
+function isEditableFocusElement(element: Element | null): boolean {
+  if (!(element instanceof HTMLElement)) return false
+  return (
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLTextAreaElement ||
+    element instanceof HTMLSelectElement ||
+    element.isContentEditable
+  )
+}
+
+// 自动触发网页全屏后清理按钮残留焦点，并在安全时将焦点归位到播放器容器，
+// 避免程序化 click 后未发生鼠标点击时空格/方向键长按进入异常快捷键状态。
+function settleWebFullscreenFocus(signal?: AbortSignal) {
+  if (signal?.aborted) return
+  requestAnimationFrame(() => {
+    if (signal?.aborted) return
+    const active = document.activeElement
+    if (isEditableFocusElement(active)) return
+
+    if (active instanceof HTMLElement && active.matches(_videoClassTag.pagefullscreen)) {
+      active.blur()
+    }
+
+    const focusCandidates = [
+      document.querySelector<HTMLElement>('.bpx-player-video-area'),
+      document.querySelector<HTMLElement>('.bpx-player-container'),
+      document.querySelector<HTMLElement>('.bilibili-player-video-wrap'),
+    ]
+    const focusTarget = focusCandidates.find((candidate) => candidate && candidate.tabIndex >= 0)
+    if (focusTarget && document.activeElement !== focusTarget) {
+      focusTarget.focus({ preventScroll: true })
+    }
+  })
+}
+
 export function webFullscreen(application?: PlayerModeApplication) {
   new RetryTask(
     20,
@@ -263,6 +302,7 @@ export function webFullscreen(application?: PlayerModeApplication) {
       const result = webFullscreenClick()
       if (result) {
         application?.onApplied()
+        settleWebFullscreenFocus(application?.signal)
         // 在成功进入网页全屏后应用倍速记忆
         schedulePlayerModeEffect(applyPlayerEnhancements, 1000, application?.signal)
       }
@@ -279,41 +319,70 @@ function isCommentDeepLink() {
   return params.has('comment_root_id') || params.has('comment_secondary_id')
 }
 
+function canAutoScrollPlayer() {
+  return (
+    settings.value.enablePlayerEnhancements &&
+    settings.value.videoPlayerScroll &&
+    !isCommentDeepLink()
+  )
+}
+
+function isPlayerOverlay(player: Element) {
+  const overlay =
+    '[data-screen="web"], [data-screen="full"], [data-screen="mini"], .web-fullscreen, .bpx-state-mini, .mini-player, .mini-player-window'
+  if (
+    player.closest(overlay) ||
+    player.querySelector(
+      `${overlay}, .bpx-player-ctrl-web.bpx-state-entered, .bilibili-player-video-web-fullscreen.bpx-state-entered, .squirtle-video-pagefullscreen.bpx-state-entered, .squirtle-video-fullscreen.bpx-state-entered`,
+    )
+  )
+    return true
+
+  // NanoPlayer 的小窗按钮也可能带 Mini 字样，只检查视频本身及其祖先。
+  if (!getBilibiliPathname().startsWith('/bangumi/play/')) return false
+  const video = player.querySelector('video, bwp-video')
+  return !!(video ?? player).closest(
+    '[class*="NanoPlayer_"][class*="mini" i], [class*="video_playerFullScreen"]',
+  )
+}
+
 // 将播放器滚动到设置的位置
 function scrollPlayerToOptimalPosition(delay = 1000, signal?: AbortSignal) {
-  // 如果设置了不滚动，直接返回
-  if (!settings.value.videoPlayerScroll || isCommentDeepLink()) return
+  if (!canAutoScrollPlayer()) return
 
   const scroll = () => {
-    if (isCommentDeepLink()) return
+    // 切集后的延迟任务执行时，用户可能已经切换模式或关闭了滚动。
+    if (
+      !canAutoScrollPlayer() ||
+      document.fullscreenElement ||
+      document.body.classList.contains('bewly-widescreen-active')
+    )
+      return
 
-    const playerElement = document.querySelector(_videoClassTag.player)
-    if (!playerElement) return
+    const playerElement =
+      document.querySelector(_videoClassTag.player) ??
+      document.querySelector('#bilibiliPlayer, #bilibili-player-wrap')
+    if (!playerElement || isPlayerOverlay(playerElement)) return
+    const playerRect = playerElement.getBoundingClientRect()
+    if (!playerRect.height) return
 
     if (settings.value.videoPlayerScrollMode === 'playerCenter') {
-      const rect = playerElement.getBoundingClientRect()
       window.scrollBy({
-        top: rect.top + rect.height / 2 - window.innerHeight / 2,
+        top: playerRect.top + playerRect.height / 2 - window.innerHeight / 2,
         behavior: 'smooth',
       })
       return
     }
 
-    // 查找弹幕发送栏
-    const sendingBar = document.querySelector('.bpx-player-sending-bar')
-    if (sendingBar) {
-      // 将弹幕发送栏底部滚动到窗口底部
-      const rect = sendingBar.getBoundingClientRect()
-      const bottomOffset = window.innerHeight - rect.bottom
-      if (bottomOffset < 0) {
-        window.scrollBy({
-          top: -bottomOffset,
-          behavior: 'smooth',
-        })
-      }
-    } else {
-      // 如果找不到弹幕发送栏，则直接居中显示播放器
+    // 隐藏发送栏后沿用「保持可见」的滚动方式，只滚动画面底部超出视口的部分。
+    const target = settings.value.hideDanmakuBar
+      ? (playerElement.querySelector(_videoClassTag.videoArea) ?? playerElement)
+      : document.querySelector('.bpx-player-sending-bar')
+    const rect = target?.getBoundingClientRect()
+    if (!rect?.height) {
       playerElement.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    } else if (rect.bottom > window.innerHeight) {
+      window.scrollBy({ top: rect.bottom - window.innerHeight, behavior: 'smooth' })
     }
   }
 
@@ -1444,18 +1513,81 @@ function applyConfiguredPlaybackRate(video: HTMLVideoElement) {
   if (video.playbackRate !== defaultRate) video.playbackRate = defaultRate
 }
 
-// 改变播放速度
-export function setPlaybackRate(rate: number, video = getVideoElement()): boolean {
-  if (!video || !Number.isFinite(rate)) return false
+function cancelPendingStablePlaybackRate() {
+  if (pendingStablePlaybackRateTimer !== undefined) {
+    window.clearTimeout(pendingStablePlaybackRateTimer)
+    pendingStablePlaybackRateTimer = undefined
+  }
+}
+
+// 仅在非 1x 倍速停留一段时间后才记录为稳定倍速，避免把连续调节或拖动滑块的过渡值当作切换目标。
+function scheduleStablePlaybackRateCapture(
+  video: HTMLVideoElement,
+  navigationKey = getPlaybackRateNavigationKey(),
+) {
+  cancelPendingStablePlaybackRate()
+  const rate = normalizePlaybackRate(video.playbackRate)
+  if (rate === 1) return
+
+  pendingStablePlaybackRateTimer = window.setTimeout(() => {
+    pendingStablePlaybackRateTimer = undefined
+    const activeVideo = getVideoElement()
+    if (!activeVideo) return
+    const activeNavigationKey = getPlaybackRateNavigationKey()
+    if (activeNavigationKey !== navigationKey) return
+    const currentRate = normalizePlaybackRate(activeVideo.playbackRate)
+    if (currentRate === rate && currentRate !== 1) {
+      stableNonOnePlaybackRate = { navigationKey, rate: currentRate }
+    }
+  }, PLAYBACK_RATE_STABLE_DELAY_MS)
+}
+
+export function startPlaybackRateToggleMonitoring() {
+  if (playbackRateToggleMonitorInstalled) {
+    const video = getVideoElement()
+    if (video) scheduleStablePlaybackRateCapture(video)
+    return
+  }
+  playbackRateToggleMonitorInstalled = true
+
+  const handleVideoRateEvent = (event: Event) => {
+    if (!(event.target instanceof Element)) return
+    const video = getVideoElement()
+    if (!video || event.target !== video) return
+    scheduleStablePlaybackRateCapture(video)
+  }
+
+  document.addEventListener('ratechange', handleVideoRateEvent, true)
+  document.addEventListener('loadedmetadata', handleVideoRateEvent, true)
+
+  const video = getVideoElement()
+  if (video) scheduleStablePlaybackRateCapture(video)
+}
+
+function applyPlaybackRate(
+  rate: number,
+  video: HTMLVideoElement,
+  navigationKey = getPlaybackRateNavigationKey(),
+): boolean {
+  if (!Number.isFinite(rate)) return false
   const nextRate = normalizePlaybackRate(rate)
   video.playbackRate = nextRate
   if (settings.value.rememberPlaybackRate) {
     video.defaultPlaybackRate = nextRate
     settings.value.savedPlaybackRate = nextRate
   } else if (settings.value.enableDefaultPlaybackRate) {
-    manualPlaybackRateNavigationKey = getPlaybackRateNavigationKey()
+    manualPlaybackRateNavigationKey = navigationKey
     video.defaultPlaybackRate = nextRate
   }
+  return true
+}
+
+// 改变播放速度
+export function setPlaybackRate(rate: number, video = getVideoElement()): boolean {
+  if (!video) return false
+  const navigationKey = getPlaybackRateNavigationKey()
+  if (!applyPlaybackRate(rate, video, navigationKey)) return false
+  scheduleStablePlaybackRateCapture(video, navigationKey)
   return true
 }
 
@@ -1469,12 +1601,30 @@ export function changePlaybackRate(increase: boolean) {
   showState(t('player_state.speed', { rate: video.playbackRate }))
 }
 
-// 重置播放速度
-export function resetPlaybackRate() {
+// 切换播放速度：非 1x 时切回 1x 并记住原倍速，1x 时恢复上次稳定倍速
+export function togglePlaybackRate() {
   const video = getVideoElement()
-  if (video) {
-    setPlaybackRate(1, video)
-    showState(t('player_state.speed', { rate: 1 }))
+  if (!video) return
+
+  const navigationKey = getPlaybackRateNavigationKey()
+  const currentRate = normalizePlaybackRate(video.playbackRate)
+  if (currentRate !== 1) {
+    cancelPendingStablePlaybackRate()
+    if (applyPlaybackRate(1, video, navigationKey)) {
+      stableNonOnePlaybackRate = { navigationKey, rate: currentRate }
+      showState(t('player_state.speed', { rate: video.playbackRate }))
+    }
+    return
+  }
+
+  const targetRate =
+    stableNonOnePlaybackRate?.navigationKey === navigationKey && stableNonOnePlaybackRate.rate !== 1
+      ? stableNonOnePlaybackRate.rate
+      : 1
+
+  cancelPendingStablePlaybackRate()
+  if (applyPlaybackRate(targetRate, video, navigationKey)) {
+    showState(t('player_state.speed', { rate: video.playbackRate }))
   }
 }
 
@@ -1657,6 +1807,10 @@ export function toggleVideoTime() {
   }
 
   if (timeElement.style.display === 'none') {
+    if (timeInterval) {
+      clearTimeout(timeInterval)
+      timeInterval = null
+    }
     showVideoTime(true)
   } else {
     timeElement.style.display = 'none'

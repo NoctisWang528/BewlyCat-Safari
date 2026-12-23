@@ -3,6 +3,10 @@ import browser from 'webextension-polyfill'
 
 import { CONTENT_SCRIPT_MATCHES } from '~/constants/contentScript'
 import type {
+  MomentsSeenAdvanceRequest,
+  MomentsSeenClearRequest,
+  MomentsSeenGetRequest,
+  MomentsSeenResponse,
   TopBarFavoritesChanged,
   TopBarRefreshClaim,
   TopBarSharedState,
@@ -12,20 +16,27 @@ import type {
   TopBarStateRelease,
 } from '~/constants/topBarState'
 import { TOP_BAR_STATE_MESSAGE } from '~/constants/topBarState'
+import type { MomentsStorageArea, SeenChange } from '~/logic/momentsSeenStorage'
+import { createMomentsSeenStorage, isSeenId } from '~/logic/momentsSeenStorage'
 import { onMessage } from '~/utils/messaging'
 
+import { createPrivateMomentsSeen } from './privateMomentsSeen'
+
 interface TopBarStateEntry {
-  snapshot?: TopBarSharedState
+  snapshot?: Partial<TopBarSharedState>
   updatedAt: number
   refreshStartedAt: number
   refreshId: number
   unreadInvalidated?: boolean
+  messagesUpdatedAt?: number
 }
 
 export interface TopBarStateBrokerBrowser {
   storage?: {
     session?: Pick<Browser.Storage.StorageAreaWithUsage, 'get' | 'set'>
+    local?: MomentsStorageArea
   }
+  windows?: Pick<Browser.Windows.Static, 'getAll'>
   tabs: Pick<Browser.Tabs.Static, 'query' | 'sendMessage'>
 }
 
@@ -44,11 +55,36 @@ export interface TopBarStateBroker {
     data: TopBarFavoritesChanged,
     sender?: Browser.Runtime.MessageSender,
   ) => Promise<void>
+  getMomentsSeen: (
+    data: MomentsSeenGetRequest,
+    sender?: Browser.Runtime.MessageSender,
+  ) => Promise<MomentsSeenResponse>
+  advanceMomentsSeen: (
+    data: MomentsSeenAdvanceRequest,
+    sender?: Browser.Runtime.MessageSender,
+  ) => Promise<MomentsSeenResponse>
+  clearMomentsSeen: (
+    data: MomentsSeenClearRequest,
+    sender?: Browser.Runtime.MessageSender,
+  ) => Promise<MomentsSeenResponse>
+  privateWindowOpened: (id: number) => Promise<void>
+  windowClosed: (id: number) => Promise<void>
 }
 
 const REFRESH_LEASE_TIMEOUT = 30_000
 const TOP_BAR_STATE_STORAGE_KEY = 'topBarStateBroker:v2'
 const TOP_BAR_STATE_STORAGE_VERSION = 2
+function getMomentsSeenStorageKey(
+  tab: Browser.Tabs.Tab | undefined,
+  accountId: number,
+): { key: string; incognito: boolean } | null {
+  if (!Number.isSafeInteger(accountId) || accountId <= 0) return null
+  const incognito = Boolean(tab?.incognito)
+  const cookieStoreId = tab?.cookieStoreId || 'default'
+  if (incognito) return { key: `private:${cookieStoreId}:${accountId}`, incognito: true }
+  const key = cookieStoreId === 'default' ? String(accountId) : `${cookieStoreId}:${accountId}`
+  return { key, incognito: false }
+}
 
 interface PersistedTopBarState {
   version: typeof TOP_BAR_STATE_STORAGE_VERSION
@@ -65,16 +101,18 @@ function isOptionalTimestamp(value: unknown): value is number | null | undefined
   )
 }
 
-function isTopBarSharedState(value: unknown): value is TopBarSharedState {
+function isTopBarSharedState(value: unknown): value is Partial<TopBarSharedState> {
   return (
     isRecord(value) &&
-    isRecord(value.unReadMessage) &&
-    isRecord(value.unReadDm) &&
-    typeof value.newMomentsCount === 'number' &&
-    typeof value.watchLaterCount === 'number' &&
-    typeof value.hasBCoinToReceive === 'boolean' &&
-    typeof value.bCoinAlreadyReceived === 'boolean' &&
-    typeof value.vipExpAlreadyReceived === 'boolean' &&
+    (value.unReadMessage === undefined || isRecord(value.unReadMessage)) &&
+    (value.unReadDm === undefined || isRecord(value.unReadDm)) &&
+    (value.newMomentsCount === undefined || typeof value.newMomentsCount === 'number') &&
+    isOptionalTimestamp(value.momentsCountUpdatedAt) &&
+    (value.watchLaterCount === undefined || typeof value.watchLaterCount === 'number') &&
+    (value.hasBCoinToReceive === undefined || typeof value.hasBCoinToReceive === 'boolean') &&
+    (value.bCoinAlreadyReceived === undefined || typeof value.bCoinAlreadyReceived === 'boolean') &&
+    (value.vipExpAlreadyReceived === undefined ||
+      typeof value.vipExpAlreadyReceived === 'boolean') &&
     isOptionalTimestamp(value.bCoinNextReceiveAt) &&
     isOptionalTimestamp(value.vipExpNextReceiveAt)
   )
@@ -116,8 +154,37 @@ export function createTopBarStateBroker(
 ): TopBarStateBroker {
   const stateByCookieStore = new Map<string, TopBarStateEntry>()
   const sessionStorage = extensionApi.storage?.session
+  const localStorage = extensionApi.storage?.local
   let stateLoadPromise: Promise<void> | undefined
   let operationQueue: Promise<void> = Promise.resolve()
+
+  const normalSeen = createMomentsSeenStorage(localStorage, true)
+  const privateSeen = createPrivateMomentsSeen(sessionStorage, extensionApi.windows)
+  let momentsSeenQueue: Promise<void> = Promise.resolve()
+
+  function runMomentsSeenExclusive<T>(operation: () => T | Promise<T>): Promise<T> {
+    const result = momentsSeenQueue.then(operation, operation)
+    momentsSeenQueue = result.then(
+      () => undefined,
+      () => undefined,
+    )
+    return result
+  }
+
+  function accessSeen(
+    accountId: number,
+    sender?: Browser.Runtime.MessageSender,
+    change?: SeenChange,
+  ) {
+    return runMomentsSeenExclusive(async () => {
+      const target = getMomentsSeenStorageKey(sender?.tab, accountId)
+      if (!target) return { seenDynId: null }
+      if (target.incognito) {
+        return { seenDynId: await privateSeen.access(target.key, sender?.tab?.windowId, change) }
+      }
+      return { seenDynId: await normalSeen.access(target.key, change), storageKey: target.key }
+    })
+  }
 
   function runExclusive<T>(operation: () => T | Promise<T>): Promise<T> {
     const result = operationQueue.then(operation, operation)
@@ -257,13 +324,19 @@ export function createTopBarStateBroker(
   }
 
   return {
-    claimRefresh({ accountId, maxAge, force = false }, sender) {
+    claimRefresh({ accountId, maxAge, force = false, scope }, sender) {
       return runExclusive(async () => {
         await ensureStateLoaded()
 
         const entry = getEntry(accountId, sender)
         const now = Date.now()
-        const snapshotFresh = entry.snapshot !== undefined && now - entry.updatedAt < maxAge
+        const updatedAt =
+          scope === 'messages' ? (entry.messagesUpdatedAt ?? entry.updatedAt) : entry.updatedAt
+        const snapshotFresh =
+          entry.messagesUpdatedAt !== 0 &&
+          updatedAt > 0 &&
+          entry.snapshot !== undefined &&
+          now - updatedAt < maxAge
         const refreshInProgress =
           entry.refreshStartedAt > 0 && now - entry.refreshStartedAt < REFRESH_LEASE_TIMEOUT
         // 定时同步必须共享 refresh lease，避免多个标签页重复请求；force
@@ -277,9 +350,14 @@ export function createTopBarStateBroker(
           await persistState()
         }
 
+        const snapshot = entry.snapshot && { ...entry.snapshot }
+        if (snapshot && (entry.messagesUpdatedAt === 0 || entry.unreadInvalidated)) {
+          delete snapshot.unReadDm
+          delete snapshot.unReadMessage
+        }
         return {
           shouldRefresh,
-          snapshot: entry.snapshot,
+          snapshot,
           ...(shouldRefresh ? { refreshId: entry.refreshId } : {}),
         }
       })
@@ -291,19 +369,39 @@ export function createTopBarStateBroker(
         await ensureStateLoaded()
 
         const entry = getEntry(accountId, sender)
-        if (entry.refreshId !== refreshId) return false
-
-        entry.snapshot = snapshot
-        entry.updatedAt = entry.unreadInvalidated ? 0 : Date.now()
-        entry.refreshStartedAt = 0
+        if (refreshId !== undefined && entry.refreshId !== refreshId) return
+        const patch = { ...snapshot }
+        const previousStamp = entry.snapshot?.momentsCountUpdatedAt
+        if (
+          previousStamp !== undefined &&
+          previousStamp > 0 &&
+          previousStamp >= (patch.momentsCountUpdatedAt ?? 0)
+        ) {
+          delete patch.newMomentsCount
+          delete patch.momentsCountUpdatedAt
+        }
+        if (refreshId !== undefined) {
+          entry.refreshStartedAt = 0
+          if (entry.unreadInvalidated) {
+            entry.messagesUpdatedAt = 0
+            delete patch.unReadMessage
+            delete patch.unReadDm
+          } else if (patch.unReadMessage && patch.unReadDm) {
+            entry.messagesUpdatedAt = Date.now()
+          }
+          if (snapshot.hasBCoinToReceive !== undefined) entry.updatedAt = Date.now()
+        }
+        entry.snapshot = { ...entry.snapshot, ...patch }
         await persistState()
-        return entry.unreadInvalidated ? 'invalidated' : 'updated'
+        return { invalidated: refreshId !== undefined && entry.messagesUpdatedAt === 0, patch }
       })
 
       // 已读操作发生在请求途中时，旧结果不能让缓存重新变为有效。
       // 等当前请求结束后再广播一次，多个页面仍共享同一把刷新锁。
-      if (published === 'invalidated') await broadcastInvalidation({ accountId }, sender)
-      else if (published === 'updated') await broadcastSnapshot(data, sender)
+      if (published && Object.keys(published.patch).length) {
+        await broadcastSnapshot({ ...data, snapshot: published.patch }, sender)
+      }
+      if (published?.invalidated) await broadcastInvalidation({ accountId }, sender)
     },
 
     releaseRefresh({ accountId, refreshId }, sender) {
@@ -321,7 +419,7 @@ export function createTopBarStateBroker(
       await runExclusive(async () => {
         await ensureStateLoaded()
         const entry = getEntry(data.accountId, sender)
-        entry.updatedAt = 0
+        entry.messagesUpdatedAt = 0
         entry.unreadInvalidated = true
         // 保留在途请求的 lease；失效广播不能让每个标签页各发一轮请求。
         await persistState()
@@ -332,6 +430,27 @@ export function createTopBarStateBroker(
 
     notifyFavoritesChanged(data, sender) {
       return broadcastFavoritesChanged(data, sender)
+    },
+
+    getMomentsSeen({ accountId }, sender) {
+      return accessSeen(accountId, sender)
+    },
+
+    advanceMomentsSeen({ accountId, dynId }, sender) {
+      if (!isSeenId(dynId)) return Promise.resolve({ seenDynId: null })
+      return accessSeen(accountId, sender, { dynId })
+    },
+
+    clearMomentsSeen({ accountId, ifNotNewerThan }, sender) {
+      return accessSeen(accountId, sender, { dynId: null, ifNotNewerThan })
+    },
+
+    privateWindowOpened(id) {
+      return runMomentsSeenExclusive(() => privateSeen.opened(id))
+    },
+
+    windowClosed(id) {
+      return runMomentsSeenExclusive(() => privateSeen.closed(id))
     },
   }
 }
@@ -358,4 +477,24 @@ export function setupTopBarStateBroker() {
   onMessage<TopBarFavoritesChanged>(TOP_BAR_STATE_MESSAGE.FAVORITES_CHANGED, (data, sender) =>
     broker.notifyFavoritesChanged(data, sender),
   )
+
+  onMessage<MomentsSeenGetRequest>(TOP_BAR_STATE_MESSAGE.GET_MOMENTS_SEEN, (data, sender) =>
+    broker.getMomentsSeen(data, sender),
+  )
+
+  onMessage<MomentsSeenAdvanceRequest>(TOP_BAR_STATE_MESSAGE.ADVANCE_MOMENTS_SEEN, (data, sender) =>
+    broker.advanceMomentsSeen(data, sender),
+  )
+
+  onMessage<MomentsSeenClearRequest>(TOP_BAR_STATE_MESSAGE.CLEAR_MOMENTS_SEEN, (data, sender) =>
+    broker.clearMomentsSeen(data, sender),
+  )
+
+  browser.windows?.onCreated?.addListener((win) => {
+    if (win.incognito && win.id !== undefined)
+      void broker.privateWindowOpened(win.id).catch(console.error)
+  })
+  browser.windows?.onRemoved?.addListener((id) => {
+    void broker.windowClosed(id).catch(console.error)
+  })
 }

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, ref, watchEffect } from 'vue'
+import { computed, ref, useTemplateRef, watchEffect } from 'vue'
 
 import { useBewlyApp } from '~/composables/useAppProvider'
 import { useUserRelationScope } from '~/composables/useUserRelationScope'
@@ -42,7 +42,7 @@ interface Props {
   coverTopLeftAlwaysVisible?: boolean
   coverTopRightAlwaysVisible?: boolean
   persistentState?: VideoCardState
-  /** 页面持有的移除状态（取消稍后再看/取消收藏的确认与还原），与卡片自身的不感兴趣移除共用遮罩 */
+  /** 页面持有的移除状态（取消稍后再看/取消收藏的遮罩与还原），与卡片自身的不感兴趣移除共用遮罩 */
   removedState?: VideoCardRemovedState
 }
 
@@ -335,6 +335,7 @@ const coverImageUrl = computed(() =>
     : '',
 )
 
+const coverRef = useTemplateRef('coverRef')
 const infoComponentRef = ref()
 
 // Cover 骨架屏状态：只依赖数据骨架屏，让图片能立即开始加载
@@ -380,6 +381,7 @@ provide('getVideoType', () => props.type!)
     <div class="video-card group" w="full" rounded="$bew-card-radius">
       <component
         :is="coverSkeleton ? 'div' : 'ALink'"
+        :class="{ 'bew-cover-action-focus-host': !coverSkeleton }"
         :style="{ display: horizontal ? 'flex' : 'block', gap: horizontal ? '1.5rem' : '0' }"
         v-bind="
           coverSkeleton
@@ -398,6 +400,7 @@ provide('getVideoType', () => props.type!)
               }
         "
         v-on="coverSkeleton ? {} : linkEvents"
+        @focus="coverRef?.activateCoverOverlay()"
       >
         <!-- Cover -->
         <div
@@ -406,6 +409,7 @@ provide('getVideoType', () => props.type!)
           v-on="coverSkeleton ? {} : coverEvents"
         >
           <VideoCardCover
+            ref="coverRef"
             v-model:preview-time="logic.videoCurrentTime.value"
             :skeleton="coverSkeleton"
             :video="props.video"
@@ -414,7 +418,6 @@ provide('getVideoType', () => props.type!)
             :removed="isRemoved"
             :removed-message="props.removedState?.message"
             :removed-pending="props.removedState?.pending"
-            :removed-confirming="props.removedState?.confirming"
             :removed-dismissable="Boolean(props.removedState?.onDismiss)"
             :is-hover="logic.isHover.value"
             :should-hide-overlay-elements="Boolean(logic.shouldHideOverlayElements.value)"
@@ -432,10 +435,9 @@ provide('getVideoType', () => props.type!)
               !hideWatchedBadge && settings.showVideoWatchedBadge && !props.video?.roomid
             "
             @undo="handleUndo"
-            @confirm-removed="props.removedState?.onConfirm?.()"
-            @cancel-removed="props.removedState?.onCancel?.()"
             @dismiss-removed="props.removedState?.onDismiss?.()"
             @preview-fullscreen-change="logic.handlePreviewFullscreenChange"
+            @preview-failed="logic.handlePreviewLoadFailed"
           >
             <template v-if="$slots.coverTopLeft" #coverTopLeft>
               <slot name="coverTopLeft" />
