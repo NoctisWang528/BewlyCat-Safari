@@ -5,9 +5,9 @@
 [上游同步与维护手册](./UPSTREAM-MAINTENANCE-cmn_CN.md)，构建细节见
 [SAFARI.md](./SAFARI.md)，仓库约束见 [AGENTS.md](../AGENTS.md)。
 
-核对日期：2026-12-08；上游基线为 `v1.8.7`，`package.json` 为
-`1.8.7` / `safariRevision: 1`。当前同步见
-[v1.8.7 交付记录](./compose/spec/sync-upstream-v1.8.7.md)。
+核对日期：2026-12-23；上游基线为 `v1.8.8`，`package.json` 为
+`1.8.8` / `safariRevision: 1`。当前同步见
+[v1.8.8 交付记录](./compose/spec/sync-upstream-v1.8.8.md)。
 APP 扫码授权 HTTP 412 的历史修复见第 5 节。接手时重新核对 Git、远端 Release 与本机应用状态。
 
 ## 新会话先做什么
@@ -437,3 +437,26 @@ v1.8.6 起上游改用原生滚动，旧滚动桥及其专用测试已随之移�
   后台因此误初始化页面设置客户端，给自己发送读取消息。现在由
   `ApiErrorDetailsDialog.vue` 把当前语言传给 `buildApiErrorReport()`，后台依赖只保留
   诊断记录所需的逻辑。验证时检查后台构建产物未引入设置客户端，Safari 实机复核扩展后台错误与设置读取。
+
+## v1.8.8 同步与适配
+
+同步记录见 [v1.8.8](./compose/spec/sync-upstream-v1.8.8.md)。上游 tag 为
+`v1.8.8`（`8102700a`），首次 Safari 修订为 `v1.8.8-safari.1`，扩展版本为
+`1.8.8.1`。合并保留既有 Safari 分支的文件名、消息响应、只读设置页、
+local-only 设置协调器、DNR、评论主题与 MAIN-world 注入适配。
+
+本轮新增的 Safari 构建根因：上游在 `tsdown.config.ts` 为 Safari 后台单独
+设置 `outputOptions`（`charset: 'ascii'` 等）时会整体替换共享的 `outputOptions`，
+丢失 `entryFileNames: '[name].js'`，导致后台输出成 `index.iife.js`，而 manifest
+与 validator 仍期望 `dist/background/index.js`。修复是在该覆盖对象中显式保留
+`entryFileNames: '[name].js'`；不要只靠删除 `charset` 绕过，也不要把后台输出改回
+ESM。`pnpm build` 与 `pnpm validate-safari` 必须同时通过。
+
+上游 v1.8.8 重构了设置中心并新增右键快捷设置、本页相关设置、原生倍速菜单滑块、
+全屏在线人数、动态固定分组/屏蔽 UP、新动态提示及收藏页撤销等交互；这些主要
+运行在 content world，未扩大 host permissions，也没有新增 manifest 权限。顶栏
+动态阅读进度新增 `storage.local` 记录与 `storage.session` 无痕窗口记录；Safari
+缺少或受限时沿用既有能力降级，不将其当作持久后台的保证。Safari 手测重点：
+快捷设置与「本页相关」浮层、设置重构后的搜索与独立设置页、倍速滑块、
+全屏在线人数、动态未读同步、收藏页撤销、稍后再看、评论区深浅色、
+iframe drawer 与会话恢复。
