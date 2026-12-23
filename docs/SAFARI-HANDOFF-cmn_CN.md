@@ -5,9 +5,9 @@
 [上游同步与维护手册](./UPSTREAM-MAINTENANCE-cmn_CN.md)，构建细节见
 [SAFARI.md](./SAFARI.md)，仓库约束见 [AGENTS.md](../AGENTS.md)。
 
-核对日期：2026-12-23；上游基线为 `v1.8.8`，`package.json` 为
-`1.8.8` / `safariRevision: 1`。当前同步见
-[v1.8.8 交付记录](./compose/spec/sync-upstream-v1.8.8.md)。
+核对日期：2026-12-23；上游基线为 `v1.8.9`，`package.json` 为
+`1.8.9` / `safariRevision: 1`。当前同步见
+[v1.8.9 交付记录](./compose/spec/sync-upstream-v1.8.9.md)。
 APP 扫码授权 HTTP 412 的历史修复见第 5 节。接手时重新核对 Git、远端 Release 与本机应用状态。
 
 ## 新会话先做什么
@@ -460,3 +460,20 @@ ESM。`pnpm build` 与 `pnpm validate-safari` 必须同时通过。
 快捷设置与「本页相关」浮层、设置重构后的搜索与独立设置页、倍速滑块、
 全屏在线人数、动态未读同步、收藏页撤销、稍后再看、评论区深浅色、
 iframe drawer 与会话恢复。
+
+## v1.8.9 同步与适配
+
+同步记录见 [v1.8.9](./compose/spec/sync-upstream-v1.8.9.md)。上游 tag 为
+`v1.8.9`（`9cf4e57f`），合并提交为 `5cc84a56`，首次 Safari 修订为
+`v1.8.9-safari.1`，扩展版本为 `1.8.9.1`。
+
+- `src/manifest.ts` 冲突保留 Safari 不声明 `world: "MAIN"` 的注入方式，
+  同时加入上游新增的 `CREATIVE_CENTER_NAV_IFRAME_MATCHES` 内容脚本入口；
+  该 iframe 由 `isCreativeCenterStyleOnlyIframe()` 识别为纯样式同步，不挂载插件 UI。
+  Safari 仍省略 `match_about_blank`，权限与 host permissions 未扩大。
+- 上游新增 `SegmentIndicator` 动画组件，在 jsdom 测试环境依赖
+  `window.matchMedia`；`src/tests/setup.ts` 增加最小 mock，`manifest.spec.ts`
+  更新为校验两条 content script 且均不含 `world`。
+- 上游新增音乐页顶栏/深色适配、顶栏图标三态打开设置、分段切换动画与宽屏修复；
+  iframe sandbox 增加 `allow-popups-to-escape-sandbox`，Safari 手测需覆盖
+  音乐页、顶栏图标打开方式、分段动画、宽屏侧栏、视频进度条拖动和 iframe drawer。

@@ -42,7 +42,7 @@ describe('safari manifest', () => {
       ]),
     )
     expect(manifest.host_permissions).toEqual(['*://*.bilibili.com/*', '*://*.hdslb.com/*'])
-    expect(manifest.content_scripts).toHaveLength(1)
+    expect(manifest.content_scripts).toHaveLength(2)
     expect(manifest.content_scripts?.[0]).toMatchObject({
       exclude_matches: [
         '*://www.bilibili.com/match/game*',
@@ -51,6 +51,12 @@ describe('safari manifest', () => {
         '*://t.bilibili.com/pages/nav/*',
       ],
       js: ['./dist/contentScripts/pageLoading.js', './dist/contentScripts/index.global.js'],
+    })
+    expect(manifest.content_scripts?.[1]).toMatchObject({
+      matches: ['*://message.bilibili.com/pages/nav/index_creator_pc_sync*'],
+      js: ['./dist/contentScripts/index.global.js'],
+      run_at: 'document_start',
+      all_frames: true,
     })
     const webAccessibleResource = manifest.web_accessible_resources?.[0]
     const webAccessibleFiles =
