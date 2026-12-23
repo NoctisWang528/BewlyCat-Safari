@@ -28,4 +28,6 @@
   `.codex` / `.cache`、旧 Chromium/Firefox 构建产物、本次临时校验目录与
   `* 2` 重复备份文件；保留生成 Xcode 工程、`release/` 资产与最终安装应用。
 - 记录环境：macOS `27.4 (26D5036l)`、Safari `27.4`、Xcode `27.0 (27A5209h)`。
-- 尚未推送、打 tag 或创建 GitHub Release，等待用户在真实 Safari 中验收。
+- 2026-12-23 用户确认 Safari 验收通过（验收构建提交 `cac2b5ef`），进入发布流程。
+  发布构建按最终提交重建，确保 tag、`extension-safari/` 与安装应用一致。
+- 尚未推送、打 tag 或创建 GitHub Release。
