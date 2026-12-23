@@ -25,5 +25,23 @@
   `25c601809f5ffca70d8b4205cf726bbec515d197170a3df272e29eb3c687f2e5`。
 - 2026-12-23 用户确认 Safari 验收通过（验收构建提交 `aa3bdcd1`），进入发布流程。
   发布构建按最终提交重建，确保 tag、`extension-safari/` 与安装应用一致。
-- 尚未替换 `/Applications/BewlyCat Safari.app`，尚未推送、打 tag 或创建 GitHub
-  Release。
+
+## 发布、安装与清理
+
+- `v1.8.9-safari.1` 指向发布构建提交
+  `94127d5b9d34682f0293a1819a393b9a0e7d08d3`；`main` 已推送，CI 随后按该提交运行。
+- [GitHub Release](https://github.com/NoctisWang528/BewlyCat-Safari/releases/tag/v1.8.9-safari.1)
+  包含 macOS ZIP 与 `SHA256SUMS.txt`。ZIP 为 2,331,999 字节，SHA-256 为
+  `7def319a5a155ecd62056a35050ac3747bd494287cb51d9629226b43325b3a15`，
+  与 GitHub 回读的资产 digest 一致。App 使用 Apple Development 签名，未经
+  Apple 公证。
+- ZIP 解压后的应用与 `/Applications/BewlyCat Safari.app` 逐文件一致；严格
+  `codesign --verify` 通过，App 与扩展为 arm64 的 `1.8.9 (1)`，内嵌 manifest
+  为 `1.8.9.1`，后台入口为 `./dist/background/index.js`。
+- 发布构建的 182 个资源与 Xcode 工程及 WebExtension 构建一致，sha256 为
+  `b79f76606f472b29d745d04d3cd826cc1fca72e0df1b0c513b77b8e67d485a48`。
+  系统插件注册显示 `com.noctiswang528.bewlycat.safari.Extension (1.8.9)`。
+- 发布成功后已删除旧版 `v1.8.8` 发布资产、旧候选应用、BewlyCat Xcode
+  DerivedData、本次解压校验目录与仓库 `.cache`；`release/` 仅保留
+  `v1.8.9-safari.1` 的 ZIP、校验文件和发布说明，保留 `extension-safari/`、
+  生成的 Xcode 工程与最终安装应用。
