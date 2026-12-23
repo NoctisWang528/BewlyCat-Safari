@@ -23,5 +23,7 @@
   `./dist/background/index.js`；Apple Development Team `W5J4JBH2BR`，未 notarize。
 - 182 个资源文件在 WebExtension、Xcode 工程与候选应用间一致，sha256 为
   `25c601809f5ffca70d8b4205cf726bbec515d197170a3df272e29eb3c687f2e5`。
+- 2026-12-23 用户确认 Safari 验收通过（验收构建提交 `aa3bdcd1`），进入发布流程。
+  发布构建按最终提交重建，确保 tag、`extension-safari/` 与安装应用一致。
 - 尚未替换 `/Applications/BewlyCat Safari.app`，尚未推送、打 tag 或创建 GitHub
-  Release；等待用户在真实 Safari 中验收。
+  Release。
