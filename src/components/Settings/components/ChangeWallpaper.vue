@@ -2,6 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import { useToast } from 'vue-toastification'
 
+import SegmentIndicator from '~/components/SegmentIndicator.vue'
 import Select from '~/components/Select.vue'
 import { useDark } from '~/composables/useDark'
 import { WALLPAPERS } from '~/constants/imgs'
@@ -631,13 +632,16 @@ onMounted(() => {
         right-width="auto"
       >
         <div
-          class="bew-segment-control bew-segment-control--surface bew-segment-control--static"
+          class="bew-segment-control bew-segment-control--surface"
+          :class="{ 'bew-segment-control--solid': !settings.enableFrostedGlass }"
           role="radiogroup"
           :aria-label="$t('settings.wallpaper_theme_target')"
         >
+          <SegmentIndicator :active-key="editingTheme" />
           <button
             type="button"
             class="bew-segment-control__item"
+            data-segment-item
             :data-active="editingTheme === 'light'"
             role="radio"
             :aria-checked="editingTheme === 'light'"
@@ -649,6 +653,7 @@ onMounted(() => {
           <button
             type="button"
             class="bew-segment-control__item"
+            data-segment-item
             :data-active="editingTheme === 'dark'"
             role="radio"
             :aria-checked="editingTheme === 'dark'"

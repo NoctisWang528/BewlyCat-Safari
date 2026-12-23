@@ -5,9 +5,12 @@ import { useI18n } from 'vue-i18n'
 import Empty from '~/components/Empty.vue'
 import Loading from '~/components/Loading.vue'
 import Progress from '~/components/Progress.vue'
-import { getTopBarPopViewAllHref } from '~/components/TopBar/composables/useTopBarInteraction'
+import SegmentIndicator from '~/components/SegmentIndicator.vue'
+import {
+  getTopBarPopViewAllHref,
+  shouldInterceptTopBarPopViewAllClick,
+} from '~/components/TopBar/composables/useTopBarInteraction'
 import { useOptimizedScroll } from '~/composables/useOptimizedScroll'
-import { settings } from '~/logic'
 import type { HistoryResult, List as HistoryItem } from '~/models/history/history'
 import { Business } from '~/models/history/history'
 import api from '~/utils/api'
@@ -216,12 +219,14 @@ defineExpose({
       w="full"
       z="2"
     >
-      <div class="bew-segment-control bew-segment-control--static" flex-shrink-0>
+      <div class="bew-segment-control" flex-shrink-0>
+        <SegmentIndicator :active-key="activatedTab" />
         <button
           v-for="tab in historyTabs"
           :key="tab.id"
           type="button"
           class="bew-segment-control__item"
+          data-segment-item
           :data-active="activatedTab === tab.id"
           :aria-pressed="activatedTab === tab.id"
           @click="onClickTab(tab.id)"
@@ -232,9 +237,7 @@ defineExpose({
       <ALink
         :href="getTopBarPopViewAllHref('history', 'https://www.bilibili.com/history')"
         type="topBar"
-        :custom-click-event="
-          settings.openTopBarItemsInBewly && !settings.useOriginalBilibiliHomepage
-        "
+        :custom-click-event="shouldInterceptTopBarPopViewAllClick('history')"
         class="bew-top-bar-pop-action"
         flex="~ items-center"
         @click="(event: MouseEvent) => emit('viewAllClick', event)"

@@ -13,7 +13,8 @@ import { useBewlyApp } from '~/composables/useAppProvider'
 import { useDark } from '~/composables/useDark'
 import { useDelayedHover } from '~/composables/useDelayedHover'
 import { AppPage } from '~/enums/appEnums'
-import { settings } from '~/logic'
+import type { TopBarItemPageOpenMode } from '~/logic'
+import { isTopBarItemPageKey, settings } from '~/logic'
 import { experimentalTopBarStyles } from '~/logic/storage'
 import { useTopBarStore } from '~/stores/topBarStore'
 import { isActualHomepage, isHomePage } from '~/utils/main'
@@ -39,28 +40,48 @@ function isTopBarPopupKey(
   return key in popupVisible
 }
 
-function getBewlyPageUrl(page: AppPage): string {
-  return `https://www.bilibili.com/?page=${page}&view=bewly`
+export function getEffectiveTopBarItemPageOpenMode(key: string): TopBarItemPageOpenMode {
+  if (!settings.value.openTopBarItemsInBewly || settings.value.useOriginalBilibiliHomepage)
+    return 'original'
+
+  if (!isTopBarItemPageKey(key)) return 'original'
+
+  return settings.value.topBarItemPageOpenModes[key] ?? 'bewly'
+}
+
+export function shouldInterceptTopBarItemClick(key: string): boolean {
+  if (settings.value.touchScreenOptimization) return false
+  return getEffectiveTopBarItemPageOpenMode(key) !== 'original'
+}
+
+export function shouldInterceptTopBarPopViewAllClick(key: string): boolean {
+  return getEffectiveTopBarItemPageOpenMode(key) !== 'original'
+}
+
+function getTopBarPageUrl(
+  page: AppPage,
+  mode: Exclude<TopBarItemPageOpenMode, 'original'>,
+): string {
+  if (mode === 'bewly') return `https://www.bilibili.com/?page=${page}&view=bewly`
+  return `https://www.bilibili.com/?page=${page}`
 }
 
 export function getTopBarItemHref(key: string, originalHref: string): string {
-  if (
-    settings.value.touchScreenOptimization ||
-    !settings.value.openTopBarItemsInBewly ||
-    settings.value.useOriginalBilibiliHomepage
-  )
-    return originalHref
+  if (settings.value.touchScreenOptimization) return originalHref
+
+  const mode = getEffectiveTopBarItemPageOpenMode(key)
+  if (mode === 'original') return originalHref
 
   const page = bewlyPageByTopBarItem[key]
-  return page ? getBewlyPageUrl(page) : originalHref
+  return page ? getTopBarPageUrl(page, mode) : originalHref
 }
 
 export function getTopBarPopViewAllHref(key: string, originalHref: string): string {
-  if (!settings.value.openTopBarItemsInBewly || settings.value.useOriginalBilibiliHomepage)
-    return originalHref
+  const mode = getEffectiveTopBarItemPageOpenMode(key)
+  if (mode === 'original') return originalHref
 
   const page = bewlyPageByTopBarItem[key]
-  return page ? getBewlyPageUrl(page) : originalHref
+  return page ? getTopBarPageUrl(page, mode) : originalHref
 }
 
 export function useTopBarInteraction() {
@@ -254,8 +275,8 @@ export function useTopBarInteraction() {
   }
 
   // 处理顶栏项点击
-  function openBewlyPageFromTopBar(page: AppPage) {
-    const pageUrl = getBewlyPageUrl(page)
+  function openPageFromTopBar(page: AppPage, mode: Exclude<TopBarItemPageOpenMode, 'original'>) {
+    const pageUrl = getTopBarPageUrl(page, mode)
     const openMode = settings.value.topBarLinkOpenMode
 
     if (openMode === 'background') {
@@ -273,8 +294,8 @@ export function useTopBarInteraction() {
     }
 
     if (isHomePage()) {
-      // 顶栏强制以 Bewly 视图打开目标页，独立于对应 Dock 项的原版页面配置。
-      openBewlyPage(page)
+      // bewly 模式强制以 Bewly 视图打开；follow 模式清除一次性视图覆盖后遵循 Dock 与切换器状态。
+      openBewlyPage(page, { forceBewly: mode === 'bewly' })
       return
     }
 
@@ -296,14 +317,8 @@ export function useTopBarInteraction() {
       return
     }
 
-    if (
-      !settings.value.openTopBarItemsInBewly ||
-      settings.value.useOriginalBilibiliHomepage ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey ||
-      event.shiftKey
-    )
+    const mode = getEffectiveTopBarItemPageOpenMode(key)
+    if (mode === 'original' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
       return
 
     const page = bewlyPageByTopBarItem[key]
@@ -316,15 +331,15 @@ export function useTopBarInteraction() {
     // 已打开弹窗），避免新标签聚焦、原标签失焦后定时器在后台触发把弹窗重新打开。
     topBarItemElements[key]?.reset?.()
     closeAllPopups()
-    openBewlyPageFromTopBar(page)
+    openPageFromTopBar(page, mode)
   }
 
   function handleClickTopBarPopViewAll(event: MouseEvent, key: string) {
     if (handledClickEvents.has(event)) return
 
+    const mode = getEffectiveTopBarItemPageOpenMode(key)
     if (
-      !settings.value.openTopBarItemsInBewly ||
-      settings.value.useOriginalBilibiliHomepage ||
+      mode === 'original' ||
       event.button !== 0 ||
       event.ctrlKey ||
       event.metaKey ||
@@ -341,7 +356,7 @@ export function useTopBarInteraction() {
     event.stopPropagation()
     if (isTopBarPopupKey(key, topBarStore.popupVisible)) topBarItemElements[key]?.reset?.()
     closeAllPopups()
-    openBewlyPageFromTopBar(page)
+    openPageFromTopBar(page, mode)
   }
 
   function handleClickTopBarLogo(event: MouseEvent) {
@@ -375,6 +390,7 @@ export function useTopBarInteraction() {
     handleClickTopBarLogo,
     handleNotificationsItemClick,
     getTopBarItemHref,
+    shouldInterceptTopBarItemClick,
     forceWhiteIcon,
     hasPageBackdrop,
     showSearchBar,

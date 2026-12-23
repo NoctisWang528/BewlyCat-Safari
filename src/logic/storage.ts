@@ -43,6 +43,18 @@ import { normalizeWheelVolumeStep } from '~/utils/wheelVolume'
 export type { AppAuthTokens } from './appAuthStorage'
 export { appAuthTokens, defaultAppAuthTokens, resetAppAuthTokens } from './appAuthStorage'
 
+export const TOP_BAR_ITEM_PAGE_KEYS = ['moments', 'favorites', 'history', 'watchLater'] as const
+
+export type TopBarItemPageKey = (typeof TOP_BAR_ITEM_PAGE_KEYS)[number]
+
+export type TopBarItemPageOpenMode = 'follow' | 'bewly' | 'original'
+
+export type TopBarItemPageOpenModes = Record<TopBarItemPageKey, TopBarItemPageOpenMode>
+
+export function isTopBarItemPageKey(key: string): key is TopBarItemPageKey {
+  return (TOP_BAR_ITEM_PAGE_KEYS as readonly string[]).includes(key)
+}
+
 export type VideoPageSurfaceStyle = 'seamless' | 'card'
 
 export interface NoCookieForYouRecommendationState {
@@ -439,6 +451,8 @@ export interface Settings {
   touchScreenOptimization: boolean
   showHomeButtonInTouchMode: boolean
   openTopBarItemsInBewly: boolean
+  /** 顶栏右上角动态、收藏、历史与稍后再看图标的页面打开方式 */
+  topBarItemPageOpenModes: TopBarItemPageOpenModes
   enableGridLayoutSwitcher: boolean
   enableHorizontalScrolling: boolean
   showIPLocation: boolean // 添加显示IP归属地设置项
@@ -491,8 +505,6 @@ export interface Settings {
 
   enableFrostedGlass: boolean
   frostedGlassBlurIntensity: number
-  /** 分段控件液态滑动指示器；默认关闭以降低切换动画合成成本 */
-  enableLiquidSegmentIndicator: boolean
   enableShadow: boolean
 
   enableVideoPreview: boolean
@@ -882,6 +894,12 @@ export const originalSettings: Settings = {
   touchScreenOptimization: false,
   showHomeButtonInTouchMode: true,
   openTopBarItemsInBewly: true,
+  topBarItemPageOpenModes: {
+    moments: 'bewly',
+    favorites: 'bewly',
+    history: 'bewly',
+    watchLater: 'bewly',
+  },
   enableGridLayoutSwitcher: true,
   enableHorizontalScrolling: false,
   showIPLocation: true, // 默认启用IP归属地显示
@@ -930,7 +948,6 @@ export const originalSettings: Settings = {
 
   enableFrostedGlass: false,
   frostedGlassBlurIntensity: 20,
-  enableLiquidSegmentIndicator: false,
   enableShadow: true,
 
   // Link Opening Behavior
@@ -1617,6 +1634,9 @@ export const settings = useSettingsStorage(originalSettings, {
     }
     Reflect.deleteProperty(record, 'showPrivateMessageUnreadCount')
 
+    // 已移除液态分段指示器开关，改为默认统一使用轻量滑动指示器。
+    Reflect.deleteProperty(record, 'enableLiquidSegmentIndicator')
+
     // 旧“自动隐藏顶栏”开关并入其他页面顶栏配置，开启时对应滚动显示。
     if (typeof record.autoHideTopBar === 'boolean') {
       record.otherPageTopBarConfig = record.autoHideTopBar
@@ -2219,6 +2239,31 @@ export const settings = useSettingsStorage(originalSettings, {
     for (const [, nextKey] of LEGACY_INVERTED_BOOLEAN_SETTINGS) {
       if (typeof record[nextKey] !== 'boolean') record[nextKey] = originalSettings[nextKey]
     }
+
+    if (typeof record.openTopBarItemsInBewly !== 'boolean')
+      record.openTopBarItemsInBewly = originalSettings.openTopBarItemsInBewly
+
+    Reflect.deleteProperty(record, 'topBarPageUseOriginalBiliPage')
+
+    const rawTopBarItemPageOpenModes =
+      record.topBarItemPageOpenModes &&
+      typeof record.topBarItemPageOpenModes === 'object' &&
+      !Array.isArray(record.topBarItemPageOpenModes)
+        ? (record.topBarItemPageOpenModes as Record<string, unknown>)
+        : {}
+    const isValidTopBarItemPageOpenMode = (value: unknown): value is TopBarItemPageOpenMode =>
+      value === 'follow' || value === 'bewly' || value === 'original'
+    record.topBarItemPageOpenModes = Object.fromEntries(
+      TOP_BAR_ITEM_PAGE_KEYS.map((key) => {
+        const value = rawTopBarItemPageOpenModes[key]
+        return [
+          key,
+          isValidTopBarItemPageOpenMode(value)
+            ? value
+            : originalSettings.topBarItemPageOpenModes[key],
+        ]
+      }),
+    ) as TopBarItemPageOpenModes
 
     if (
       record.videoScreenshotAction !== 'both' &&

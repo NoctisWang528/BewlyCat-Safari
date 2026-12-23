@@ -597,7 +597,13 @@ settings:
   show_home_button_in_touch_mode: Show Home button
   show_home_button_in_touch_mode_desc: Show a Home button next to the top bar Logo to navigate directly to the homepage.
   open_top_bar_items_in_bewly: Open Bewly pages from top bar icons
-  open_top_bar_items_in_bewly_desc: When touch screen optimization is off, clicking the Moments, Favorites, History, or Watch Later icons (and "View ALL" in their popups) opens the corresponding Bewly page using the top bar link opening behavior, independent of Dock's "Use the original Bilibili web page" setting. When off, the original Bilibili page is opened instead.
+  open_top_bar_items_in_bewly_desc: When touch screen optimization is off, configure how the Moments, Favorites, History, and Watch Later icons (and "View ALL" in their popups) open their target pages. When disabled, all of them open original Bilibili pages.
+  top_bar_item_open_modes: Top bar icon page behavior
+  top_bar_item_open_modes_desc: Choose how Moments, Favorites, History, and Watch Later open from the top bar. "Bewly page" and "Original page" stay independent of Dock settings, while "Follow settings" follows Dock and the page switcher.
+  top_bar_item_open_mode_opt:
+    follow: Follow settings
+    bewly: Bewly page
+    original: Original page
   show_bewly_or_bili_page_switcher_desc: Show a switcher next to the homepage Logo to move between the BewlyCat and original Bilibili pages.
   show_bewly_or_bili_page_switcher_on_more_pages_desc: Show the switcher on original Bilibili pages such as Moments, Search, Anime, Favorites, History, and Watch Later. Switching to BewlyCat opens the corresponding Bewly page.
   show_lv6_last_login_location_in_top_bar_user_pop: Show LV6 last login info
@@ -643,8 +649,6 @@ settings:
   cjk_latin_autospace_desc: Add a small gap between CJK characters and Latin letters or digits for better mixed-script typography. Requires Chrome / Edge 140+.
   enable_frosted_glass: Enable frosted glass effect
   frosted_glass_blur_intensity: Frosted glass blur intensity
-  enable_liquid_segment_indicator: Enable liquid segment indicator
-  enable_liquid_segment_indicator_desc: Use a sliding liquid indicator on segmented controls such as home tabs and the layout switcher. Keep it off on weaker devices.
   enable_shadow: Enable shadow
   link_opening_behavior_opt:
     current_tab: Current tab

@@ -9,6 +9,7 @@ import {
   isElectron,
   isHomePage,
   isInIframe,
+  isNotificationPage,
   isWatchLaterListPage,
 } from '~/utils/main'
 
@@ -17,6 +18,7 @@ type PageStyleKey =
   | 'animePage'
   | 'animePlaybackAndMoviePage'
   | 'articlesPage'
+  | 'audioPage'
   | 'channelPage'
   | 'creativeCenterPage'
   | 'error404Page'
@@ -38,6 +40,7 @@ const PAGE_STYLE_LOADERS: Record<PageStyleKey, () => Promise<{ default: string }
   animePage: () => import('./pages/animePage.scss?inline'),
   animePlaybackAndMoviePage: () => import('./pages/animePlayback&MoviePage.scss?inline'),
   articlesPage: () => import('./pages/articlesPage.scss?inline'),
+  audioPage: () => import('./pages/audioPage.scss?inline'),
   channelPage: () => import('./pages/channelPage.scss?inline'),
   creativeCenterPage: () => import('./pages/creativeCenterPage.scss?inline'),
   error404Page: () => import('./pages/error404Page.scss?inline'),
@@ -85,6 +88,7 @@ const PAGE_STYLE_CLASSES = [
   'animePage',
   'channelPage',
   'articlesPage',
+  'audioPage',
   'topicPage',
   'error404Page',
   'creativeCenterPage',
@@ -191,7 +195,7 @@ async function setupStyles() {
   }
 
   // notifications page 消息页
-  else if (/https?:\/\/message\.bilibili\.com\.*/.test(currentUrl)) {
+  else if (isNotificationPage(currentUrl)) {
     if (!(await activatePage(['notificationsPage'], 'notificationsPage'))) return
 
     if (isInIframe() && settings.value.openNotificationsPageAsDrawer) {
@@ -349,6 +353,11 @@ async function setupStyles() {
   // articles, articles list & articles ranking pages 专栏页, 专栏列表页, 专栏排行榜页
   else if (/https?:\/\/(?:www\.)?bilibili\.com\/read.*/.test(currentUrl)) {
     await activatePage(['articlesPage'], 'articlesPage')
+  }
+
+  // audio page 音乐/音频页（首页、单曲、歌单、我的收藏、相似歌曲、404 页）
+  else if (/^https?:\/\/(?:www\.)?bilibili\.com\/audio(?:\/|$|\?|#)/.test(currentUrl)) {
+    await activatePage(['audioPage'], 'audioPage')
   }
 
   // topic page 话题页（真实链接为 /v/topic/detail?topic_id=…，detail 后是查询串而非路径段）

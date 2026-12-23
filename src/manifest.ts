@@ -6,6 +6,7 @@ import { isDev, isFirefox, isSafari, r } from '../scripts/utils.ts'
 import {
   CONTENT_SCRIPT_EXCLUDE_MATCHES,
   CONTENT_SCRIPT_MATCHES,
+  CREATIVE_CENTER_NAV_IFRAME_MATCHES,
 } from './constants/contentScript.ts'
 
 export async function getManifest() {
@@ -72,6 +73,12 @@ export async function getManifest() {
               world: 'MAIN' as const,
             },
           ]),
+      {
+        matches: [...CREATIVE_CENTER_NAV_IFRAME_MATCHES],
+        js: ['./dist/contentScripts/index.global.js'],
+        run_at: 'document_start',
+        all_frames: true,
+      },
     ],
     web_accessible_resources: [
       {

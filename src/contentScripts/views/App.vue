@@ -304,17 +304,17 @@ const isCurrentPageUsingOriginalBiliPage = computed((): boolean => {
 
   if (activatedPage.value === AppPage.SearchResults) return false
 
-  const currentDockItemConfig = settings.value.dockItemsConfig.find(
-    (e) => e.page === activatedPage.value,
-  )
-  if (!currentDockItemConfig) return false
-
-  if (!mainStore.getDockItemByPage(activatedPage.value)?.hasBewlyPage) return true
+  const dockItem = mainStore.getDockItemByPage(activatedPage.value)
+  if (!dockItem) return false
+  if (!dockItem.hasBewlyPage) return true
 
   // 顶栏强制以 Bewly 视图打开当前页时，忽略对应 Dock 项的原版页面配置。
   if (pageViewOverride.value === 'bewly') return false
 
-  return currentDockItemConfig.useOriginalBiliPage
+  const currentDockItemConfig = settings.value.dockItemsConfig.find(
+    (e) => e.page === activatedPage.value,
+  )
+  return currentDockItemConfig?.useOriginalBiliPage ?? dockItem.useOriginalBiliPage
 })
 const pageControlWallpaperMask = computed(() => {
   if (!pageWallpaperReady.value) return '0%'
@@ -1379,17 +1379,12 @@ useEventListener(window, 'message', ({ data, source }) => {
 
   switch (data) {
     case IFRAME_PAGE_SWITCH_BEWLY:
-      {
-        clearPageViewOverride()
-        const currentDockItemConfig = settingsStore.getDockItemConfigByPage(activatedPage.value)
-        if (currentDockItemConfig) currentDockItemConfig.useOriginalBiliPage = false
-      }
-      break
     case IFRAME_PAGE_SWITCH_BILI:
       {
         clearPageViewOverride()
         const currentDockItemConfig = settingsStore.getDockItemConfigByPage(activatedPage.value)
-        if (currentDockItemConfig) currentDockItemConfig.useOriginalBiliPage = true
+        if (currentDockItemConfig)
+          currentDockItemConfig.useOriginalBiliPage = data === IFRAME_PAGE_SWITCH_BILI
       }
       break
   }
@@ -1672,13 +1667,14 @@ function clearPageViewOverride() {
   syncNavigationUrl()
 }
 
-function openBewlyPage(page: AppPage) {
+function openBewlyPage(page: AppPage, options?: { forceBewly?: boolean }) {
+  const forceBewly = options?.forceBewly ?? true
   const wasUsingOriginalBiliPage = isCurrentPageUsingOriginalBiliPage.value
-  pageViewOverride.value = 'bewly'
+  pageViewOverride.value = forceBewly ? 'bewly' : null
 
   if (activatedPage.value === page) {
     syncNavigationUrl()
-    if (wasUsingOriginalBiliPage) {
+    if (wasUsingOriginalBiliPage && !isCurrentPageUsingOriginalBiliPage.value) {
       const viewport = scrollViewportRef.value
       if (viewport) jumpScrollTo(viewport, 0)
       focusScrollViewport()
