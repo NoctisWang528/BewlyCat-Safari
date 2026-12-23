@@ -15,4 +15,13 @@
 - 验证：`pnpm lint`、`pnpm typecheck`、`pnpm knip`、`pnpm test`（26 文件 /
   205 项）、`pnpm build`、`pnpm validate-safari` 通过。
 
-本地候选等待用户在 Safari 验收。
+候选构建已生成：
+
+- 适配提交 `aa3bdcd1`；Xcode Release arm64 构建位于
+  `~/Library/Developer/Xcode/DerivedData/BewlyCat_Safari-v1.8.9/Build/Products/Release/BewlyCat Safari.app`。
+- App 与扩展版本均为 `1.8.9 (1)`，manifest 为 `1.8.9.1`，后台入口为
+  `./dist/background/index.js`；Apple Development Team `W5J4JBH2BR`，未 notarize。
+- 182 个资源文件在 WebExtension、Xcode 工程与候选应用间一致，sha256 为
+  `25c601809f5ffca70d8b4205cf726bbec515d197170a3df272e29eb3c687f2e5`。
+- 尚未替换 `/Applications/BewlyCat Safari.app`，尚未推送、打 tag 或创建 GitHub
+  Release；等待用户在真实 Safari 中验收。
