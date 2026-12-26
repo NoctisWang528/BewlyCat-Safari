@@ -13,5 +13,18 @@
 构建环境为 macOS 27.4 (26D5036l)、Safari 27.4、Xcode 27.0 (27A5209h)、
 Node.js 24.19.0 LTS、pnpm 10.21.0。
 
+## 本地候选
+
+- 构建提交 `34b9cb462a5a52c85edf7cd69d55cccbeffb694e`，分支 `codex/sync-upstream-v1.8.10`。
+  冻结安装、lint、typecheck、knip、Vitest（26 文件，207 项）通过。
+  `pnpm package-safari` 完成生产构建、Safari 校验与 Xcode 工程生成。
+- 候选位于 `/Users/baixu/Library/Developer/Xcode/DerivedData/BewlyCat_Safari-v1.8.10/Build/Products/Release/BewlyCat Safari.app`。
+  宿主和扩展均为 arm64 的 `1.8.10 (1)`，Apple Development 签名，严格签名验证通过，未经公证。
+- WebExtension、Xcode 资源与应用内扩展的 182 个文件一致，聚合 SHA-256 为
+  `40fbcb50f1354a908b151485e4c6086bc0b4c7b78f643a034a14527624f18730`。
+  后台、内容和页面脚本均包含构建提交，后台脚本保持纯 ASCII。
+- 已启动候选宿主，PluginKit 从上述路径注册了 1.8.10 扩展。
+  `/Applications/BewlyCat Safari.app` 仍为 1.8.9，未推送、创建 Safari 标签或发布。
+
 待 Safari 实机验收。重点检查动态布局保存与还原、首页冷启动、顶栏搜索与返回、
 宽屏评论加载与取消、主题色和多标签页设置同步。
