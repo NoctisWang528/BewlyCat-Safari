@@ -5,9 +5,9 @@
 [上游同步与维护手册](./UPSTREAM-MAINTENANCE-cmn_CN.md)，构建细节见
 [SAFARI.md](./SAFARI.md)，仓库约束见 [AGENTS.md](../AGENTS.md)。
 
-核对日期：2026-12-23；上游基线为 `v1.8.9`，`package.json` 为
-`1.8.9` / `safariRevision: 1`。当前同步见
-[v1.8.9 交付记录](./compose/spec/sync-upstream-v1.8.9.md)。
+核对日期：2026-12-26；上游基线为 `v1.8.10`，`package.json` 为
+`1.8.10` / `safariRevision: 1`。当前同步见
+[v1.8.10 交付记录](./compose/spec/sync-upstream-v1.8.10.md)。
 APP 扫码授权 HTTP 412 的历史修复见第 5 节。接手时重新核对 Git、远端 Release 与本机应用状态。
 
 ## 新会话先做什么
@@ -477,3 +477,20 @@ iframe drawer 与会话恢复。
 - 上游新增音乐页顶栏/深色适配、顶栏图标三态打开设置、分段切换动画与宽屏修复；
   iframe sandbox 增加 `allow-popups-to-escape-sandbox`，Safari 手测需覆盖
   音乐页、顶栏图标打开方式、分段动画、宽屏侧栏、视频进度条拖动和 iframe drawer。
+
+## v1.8.10 动态布局、评论主题与设置补发
+
+- 动态页由 `Moments.vue` 读取 portal，通过 `MomentsWidgets.vue` 和
+  `MomentsUpList.vue` 显示常看 UP、固定 UP 和分组。旧开关只在首次迁移时决定
+  新开关的默认值。排障时同时核对 `src/utils/momentsLayout.ts` 的布局和可见性。
+- 上游修改了 Safari 早已移除的 `adaptedStyles/shadowDom/` 宿主样式。普通文档里的
+  `:host()` 无法命中这些内部节点，继续保留删除。主题变量由 `hostVariables.scss`、
+  `common/comments.scss` 和 `common/userCard.scss` 提供，`src/inject/index.ts`
+  在组件内应用加载动画与关注按钮样式。保留第 3 节的 Safari 评论深色同步。
+- `searchCatalog.ts` 保留 Safari 云同步搜索项过滤。离页补发时，
+  `settingsStorageCoordinator.ts` 先按客户端和操作序号排除已写入项，再合并剩余修改，
+  避免覆盖其他标签页的新值。回归见 `settingsStorageCoordinator.spec.ts`、
+  `momentsUpList.spec.ts` 和 `commentStyles.spec.ts`。
+- `pageLoading.ts` 以 8 秒超时信号保护首页，`src/contentScripts/index.ts` 等待首屏
+  组件就绪后解除遮罩。Safari 实机需检查慢加载时原站能否恢复、宽屏评论加载、
+  动态布局持久化、跨标签页写入及深浅色下的评论样式。
