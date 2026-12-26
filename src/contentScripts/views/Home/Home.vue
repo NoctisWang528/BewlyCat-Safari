@@ -33,6 +33,15 @@ import { getHomeContentScrollTop, isWithinHomeContentStart } from './homeScroll'
 import type { GridLayoutIcon } from './types'
 import { HomeSubPage } from './types'
 
+const emit = defineEmits<{ homepageReady: [] }>()
+let hasEmittedHomepageReady = false
+
+function handleSubPageMounted() {
+  if (hasEmittedHomepageReady) return
+  hasEmittedHomepageReady = true
+  emit('homepageReady')
+}
+
 const mainStore = useMainStore()
 const topBarStore = useTopBarStore()
 const forYouStore = useForYouStore()
@@ -43,6 +52,7 @@ const {
   handleBackToTop,
   homeActivatedPage,
   homeActivatedPageTouched,
+  homeSearchWallpaperFailed,
   isHomeTabSwitching,
   scrollViewportRef,
 } = useBewlyApp()
@@ -404,6 +414,7 @@ onUnmounted(() => {
   preserveInactiveForYouState()
   tabCache.clear()
   isHomeTabSwitching.value = false
+  homeSearchWallpaperFailed.value = false
 })
 
 // The existing Dock retention setting also applies when Home is left from
@@ -487,6 +498,8 @@ watch(
       aborted = true
     })
 
+    homeSearchWallpaperFailed.value = false
+
     if (!originalUrl) {
       resolvedSearchPageModeWallpaper.value = ''
       return
@@ -494,10 +507,14 @@ watch(
 
     void resolveWallpaperSource(originalUrl, cacheTime)
       .then((resolvedUrl) => {
-        if (!aborted) resolvedSearchPageModeWallpaper.value = resolvedUrl
+        if (aborted) return
+        resolvedSearchPageModeWallpaper.value = resolvedUrl
+        homeSearchWallpaperFailed.value = !resolvedUrl
       })
       .catch(() => {
-        if (!aborted) resolvedSearchPageModeWallpaper.value = ''
+        if (aborted) return
+        resolvedSearchPageModeWallpaper.value = ''
+        homeSearchWallpaperFailed.value = true
       })
   },
   { immediate: true },
@@ -774,6 +791,7 @@ function toggleTabContentLoading(loading: boolean) {
           ref="tabPageRef"
           :grid-layout="gridLayout.home"
           :top-bar-visibility="activeSubPageNeedsTopBarVisibility ? topBarVisibility : undefined"
+          @vue:mounted="handleSubPageMounted"
           @before-loading="toggleTabContentLoading(true)"
           @after-loading="toggleTabContentLoading(false)"
         />

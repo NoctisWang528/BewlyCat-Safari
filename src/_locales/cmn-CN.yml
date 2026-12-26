@@ -102,6 +102,17 @@ layout_editor:
   following_hide_live: 如何隐藏正在直播
   following_hide_uploader_list: 如何显示或隐藏左侧 UP 列表
   following_filter_videos: 如何过滤充电和动态视频
+  moments_arrange: 编排动态页组件
+  moments_user_card: 用户卡片
+  moments_drag_hint: 拖动组件名称，或用位置和箭头按钮调整顺序。点击眼睛图标可隐藏或恢复组件。用户卡片和热搜只能放在侧栏。
+  moments_hide: 隐藏组件
+  moments_restore: 恢复显示
+  moments_move_up: 上移
+  moments_move_down: 下移
+  moments_empty: 拖到这里添加组件
+  moments_reset: 恢复默认布局
+  moments_reset_hint: 保存后将重置预设、组件位置与显示状态、尺寸和列数。置顶 UP 主和关注分组会保留。
+  moments_save: 保存布局
   moments_filter_content: 如何过滤不想看的动态
   moments_preview: 如何设置动态视频预览
   search_suggestions_history: 如何设置搜索建议与历史
@@ -282,6 +293,9 @@ settings:
     located: 已定位到此设置
     results_title: 搜索结果
     results_count: 找到 {count} 个设置
+    quick_jump: 直达菜单与页面
+    pages_count: 找到 {count} 个页面
+    go_to_page: 前往该页面
   category_general_desc: 配置语言和交互方式，并按需启用扩展的各个部分，可以只保留评论、大会员等单项功能。
   category_appearance_desc: 配置视觉效果、主题颜色、页面样式、壁纸、字体和自定义样式。
   category_appearance_theme_desc: 配置全局与视频页主题、颜色、视觉效果和视频页样式。
@@ -450,7 +464,9 @@ settings:
   topbar_switchers_desc: 控制 BewlyCat 与 Bilibili 原版页面切换器是否显示。
   topbar_actions: 功能图标与通知
   topbar_action_icon: 功能图标
-  topbar_actions_desc: 设置右侧功能图标的显隐、角标样式、通知类型、动态下拉与用户菜单。
+  topbar_action_click_target: 点击跳转页面
+  topbar_action_click_target_disabled_hint: 需先启用「Bewly 页面」并开启「点击顶栏图标打开 Bewly 页面」后生效。
+  topbar_actions_desc: 设置右侧功能图标的显隐、点击跳转页面（「跟随设置」与 Dock 和页面切换器保持一致，「Bewly 页面」与「原版页面」独立生效）、角标样式、通知类型、动态下拉与用户菜单。
   topbar_user_menu: 顶栏用户菜单
   topbar_display_settings: 模式与显示
   topbar_display_settings_desc: 选择顶栏模式，并调整顶栏在不同页面下的显示时机与点击行为。
@@ -535,6 +551,18 @@ settings:
   moments_enable_live_preview_desc: 鼠标悬停直播动态封面时播放直播预览。
   moments_enable_video_preview: 视频动态悬停预览
   moments_enable_video_preview_desc: 鼠标悬停视频动态或转发视频时播放预览，可设置触发范围、延迟和播放交互。
+  moments_layout_preset: 布局预设
+  moments_layout_preset_desc: 单侧栏合并两侧组件，沉浸式仅保留动态流和筛选栏。切换预设会保留组件位置和显示设置。
+  moments_preset_double: 默认双侧栏
+  moments_preset_left: 仅左栏
+  moments_preset_right: 仅右栏
+  moments_preset_immersive: 沉浸式
+  moments_sidebar_width: 侧栏宽度
+  moments_page_max_width: 页面最大宽度
+  moments_card_max_width: 动态卡片最大宽度
+  moments_size_auto: 自动
+  moments_show_pinned_users: 显示置顶 UP 主
+  moments_show_pinned_groups: 显示关注分组
   moments_grid_columns: 动态列数
   moments_tabs_position: 动态标签栏位置
   moments_start_from_last_seen: 从上次看到的位置开始加载
@@ -578,10 +606,10 @@ settings:
   moments_video_card_open_mode_opt:
     inherit: 跟随动态卡片
   group_moments_pinned_groups: 固定关注分组
-  group_moments_pinned_groups_desc: 选择要固定在动态栏左侧「全部动态」旁的关注分组，最多可固定 2 个，配置仅保存在本地。
+  group_moments_pinned_groups_desc: 最多固定 2 个关注分组，配置仅保存在本地。
   moments_pinned_groups: 固定的关注分组
   group_moments_pinned_users: 固定 UP 主
-  group_moments_pinned_users_desc: 管理固定在动态栏右侧的 UP 主；支持输入 UID 或昵称，名单仅保存在本地。
+  group_moments_pinned_users_desc: 通过 UID 或昵称管理置顶 UP 主，名单仅保存在本地。
   moments_pinned_users: 固定的 UP 主
   btn:
     authorize: 授权
@@ -593,9 +621,7 @@ settings:
   show_home_button_in_touch_mode: 显示 Home 按钮
   show_home_button_in_touch_mode_desc: 在顶栏 Logo 旁显示直接跳转首页的按钮。
   open_top_bar_items_in_bewly: 点击顶栏图标打开 Bewly 页面
-  open_top_bar_items_in_bewly_desc: 未启用触屏优化时，可为动态、收藏、历史和稍后再看图标及其弹窗中的「查看更多」分别设置打开方式；关闭后全部打开原版页面。
-  top_bar_item_open_modes: 顶栏图标打开页面方式
-  top_bar_item_open_modes_desc: 为动态、收藏、历史和稍后再看分别选择打开目标；「Bewly 页面」与「原版页面」独立于 Dock 设置，「跟随设置」将与 Dock 和页面切换器保持一致。
+  open_top_bar_items_in_bewly_desc: 启用后，可在下方「功能图标与通知 → 点击跳转页面」中为动态、收藏、历史和稍后再看图标及其弹窗中的「查看更多」分别选择「跟随设置」「Bewly 页面」或「原版页面」；关闭后全部打开原版页面。
   top_bar_item_open_mode_opt:
     follow: 跟随设置
     bewly: Bewly 页面
@@ -1301,7 +1327,7 @@ settings:
     pinned_removed: 已取消固定 {name}
     remove_pinned: 取消固定 {name}
     remove_pinned_title: 取消固定
-    pinned_empty: 尚未添加固定 UP 主。添加后会显示在动态栏右侧。
+    pinned_empty: 尚未添加固定 UP 主。
     blocked_already: 该 UP 主已在屏蔽列表中
     blocked_added: 已屏蔽 {name} 的动态
     blocked_removed: 已取消屏蔽 {name} 的动态

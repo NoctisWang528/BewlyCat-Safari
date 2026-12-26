@@ -401,6 +401,28 @@ export function isPlayerModePage(url: string = location.href): boolean {
   return isVideoOrBangumiPage(url) || isCheesePlaybackPage(url)
 }
 
+/** 手动与自动播放器模式共用导航标识，忽略追踪参数和锚点。 */
+export function getVideoNavigationKey(url: string) {
+  try {
+    const urlObj = new URL(url)
+    if (!isPlayerModePage(urlObj.href)) return ''
+
+    const semanticParams = ['avid', 'bvid', 'cid', 'ep_id', 'oid', 'p', 'page', 'season_id']
+    const params = new URLSearchParams()
+
+    for (const param of semanticParams) {
+      const value = urlObj.searchParams.get(param)
+      if (value !== null) params.set(param, value)
+    }
+
+    const normalizedPathname = urlObj.pathname.replace(/\/+$/, '') || '/'
+    const query = params.toString()
+    return `${urlObj.origin}${normalizedPathname}${query ? `?${query}` : ''}`
+  } catch {
+    return url.split('?')[0].split('#')[0]
+  }
+}
+
 /**
  * 支持视频页毛玻璃风格的播放页：普通视频、播放列表与番剧/电影播放页，不含课程页与活动专题页。
  * @param url the url to check
@@ -465,9 +487,9 @@ export function isSearchResultsPage(url: string = location.href): boolean {
   if (/https?:\/\/search\.bilibili\.com\/.*/.test(url)) {
     return true
   }
-  // 检查是否是插件搜索结果页（URL 中带 page=Search 参数）
+  // 检查是否是插件搜索结果页（URL 中带 page=SearchResults 参数）
   const urlObj = new URL(url)
-  if (urlObj.searchParams.get('page') === 'Search') {
+  if (urlObj.searchParams.get('page') === 'SearchResults') {
     return true
   }
   return false

@@ -47,6 +47,9 @@ const overlayActive = ref(true)
 onActivated(() => {
   overlayActive.value = true
   pinnedChannelHistory.reset()
+  nextTick(() => {
+    settingsWindowTransformer.applyPosition()
+  })
 })
 
 const { t } = useI18n()
@@ -98,9 +101,10 @@ const {
 } = search
 
 provideSettingsSearchFilter(isSearching, matchedSearchTitles, matchedSearchKeys)
-const { searchResultSections } = useSettingsSearchResults({
+const { searchResultMenuShortcuts, searchResultSections } = useSettingsSearchResults({
   visibleMenus,
   isSearching,
+  searchQuery,
   searchResults,
   getSearchEntrySecondaryPage,
 })
@@ -142,6 +146,9 @@ const settingsWindowTransformer = createTransformer(settingsWindow, {
 })
 
 onMounted(() => {
+  nextTick(() => {
+    settingsWindowTransformer.applyPosition()
+  })
   // 先让设置外壳完成首帧绘制，再挂载异步设置页，避免点击反馈被重组件初始化阻塞。
   settingsContentFrame = requestAnimationFrame(() => {
     settingsContentFrame = requestAnimationFrame(() => {
@@ -167,6 +174,10 @@ provide('scrollSettingsContentToTop', () => {
 
 watch(selectedMenuId, () => {
   breadcrumbDetail.value = undefined
+  scrollViewportRef.value?.scrollTo({ top: 0 })
+})
+
+watch(isSearching, () => {
   scrollViewportRef.value?.scrollTo({ top: 0 })
 })
 
@@ -232,6 +243,19 @@ function changeMenuItem(menuItem: MenuType | 'current-page') {
   searchQuery.value = ''
   showCurrentPage.value = menuItem === 'current-page'
   if (menuItem !== 'current-page') activatedMenuItem.value = menuItem
+}
+
+function navigateToMenuTarget(target: { menu: MenuType; secondaryPage?: string }) {
+  searchNavigation.cancelSearchNavigation()
+  searchQuery.value = ''
+  showCurrentPage.value = false
+  activateSettingsTarget({
+    menu: target.menu,
+    secondaryPage: target.secondaryPage,
+  })
+  nextTick(() => {
+    scrollViewportRef.value?.scrollTo({ top: 0 })
+  })
 }
 
 onBeforeUnmount(() => {
@@ -374,8 +398,8 @@ onBeforeUnmount(() => {
           <nav class="settings-breadcrumb" :aria-label="$t('settings.breadcrumb')">
             <span>{{ $t('settings.title') }}</span>
             <i class="bew-control-icon i-tabler-chevron-right" aria-hidden="true" />
-            <strong>{{ title }}</strong>
-            <template v-if="!showCurrentPage && breadcrumbDetail">
+            <strong>{{ isSearching ? $t('settings.search.results_title') : title }}</strong>
+            <template v-if="!isSearching && !showCurrentPage && breadcrumbDetail">
               <i class="bew-control-icon i-tabler-chevron-right" aria-hidden="true" />
               <strong>{{ breadcrumbDetail }}</strong>
             </template>
@@ -404,50 +428,20 @@ onBeforeUnmount(() => {
           <div class="settings-header-actions">
             <button
               type="button"
-              class="settings-header-action settings-open-in-new-tab"
+              class="bew-modal-icon-button settings-open-in-new-tab"
+              :class="{ 'bew-modal-icon-button--no-glass': !settings.enableFrostedGlass }"
               :aria-label="$t('settings.open_in_new_tab')"
               :title="$t('settings.open_in_new_tab')"
-              style="box-shadow: var(--bew-shadow-edge-glow-1), var(--bew-shadow-2)"
-              :style="{
-                backdropFilter: settings.enableFrostedGlass ? 'var(--bew-filter-glass-1)' : 'none',
-              }"
-              text="!16px hover:$bew-theme-color"
-              w="32px"
-              h="32px"
-              flex="~ items-center justify-center shrink-0"
-              relative
-              z-1
-              bg="$bew-elevated dark:$bew-fill-1 hover:$bew-theme-color-30"
-              rounded-8
-              cursor="pointer"
-              border="1 $bew-border-color"
-              box-border
-              duration-300
               @click="openSettingsPageInNewTab"
             >
               <div class="bew-control-icon i-tabler-external-link" aria-hidden="true" />
             </button>
             <button
               type="button"
-              class="settings-header-action"
+              class="bew-modal-icon-button settings-close-button"
+              :class="{ 'bew-modal-icon-button--no-glass': !settings.enableFrostedGlass }"
               :aria-label="$t('common.operation.close')"
               :title="$t('common.operation.close')"
-              style="box-shadow: var(--bew-shadow-edge-glow-1), var(--bew-shadow-2)"
-              :style="{
-                backdropFilter: settings.enableFrostedGlass ? 'var(--bew-filter-glass-1)' : 'none',
-              }"
-              text="!16px hover:$bew-theme-color"
-              w="32px"
-              h="32px"
-              flex="~ items-center justify-center shrink-0"
-              relative
-              z-1
-              bg="$bew-elevated dark:$bew-fill-1 hover:$bew-theme-color-30"
-              rounded-8
-              cursor="pointer"
-              border="1 $bew-border-color"
-              box-border
-              duration-300
               @click="handleClose"
             >
               <div class="bew-control-icon i-tabler-x" aria-hidden="true" />
@@ -482,7 +476,9 @@ onBeforeUnmount(() => {
             <template v-if="isSearching">
               <SettingsSearchResults
                 :sections="searchResultSections"
+                :menu-shortcuts="searchResultMenuShortcuts"
                 :summary="searchResultsSummary"
+                @navigate="navigateToMenuTarget"
               />
             </template>
             <Transition v-else name="page-fade">
@@ -638,16 +634,12 @@ onBeforeUnmount(() => {
 }
 
 .settings-header-actions {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 0 0 auto;
   gap: var(--bew-space-2);
   align-items: center;
-}
-
-.settings-header-action {
-  appearance: none;
-  padding: 0;
-  margin: 0;
 }
 
 .settings-search {

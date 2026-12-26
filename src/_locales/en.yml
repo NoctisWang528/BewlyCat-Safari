@@ -102,6 +102,17 @@ layout_editor:
   following_hide_live: How to hide live streams
   following_hide_uploader_list: How to show or hide the uploader list
   following_filter_videos: How to filter charging and dynamic videos
+  moments_arrange: Arrange Moments widgets
+  moments_user_card: User card
+  moments_drag_hint: Drag a widget name or use the position and arrow buttons. Use the eye icon to hide or show a widget. The user card and Hot Search can only go in sidebars.
+  moments_hide: Hide widget
+  moments_restore: Show widget
+  moments_move_up: Move up
+  moments_move_down: Move down
+  moments_empty: Drop a widget here
+  moments_reset: Restore default layout
+  moments_reset_hint: Saving will reset the preset, widget positions and visibility, sizes and column count. Pinned uploaders and following groups will be kept.
+  moments_save: Save layout
   moments_filter_content: How to filter unwanted Moments
   moments_preview: How to configure Moments video previews
   search_suggestions_history: How to configure search suggestions and history
@@ -282,6 +293,9 @@ settings:
     located: Setting located
     results_title: Search results
     results_count: '{count} matching setting | {count} matching settings'
+    quick_jump: Jump to page
+    pages_count: '{count} matching page | {count} matching pages'
+    go_to_page: Open page
   category_general_desc: Configure language and interaction, and turn on only the parts of the extension you need, such as just comment or VIP features.
   category_appearance_desc: Configure visual effects, theme colors, page styles, wallpaper, fonts, and custom CSS.
   category_appearance_theme_desc: Configure global and video page themes, colors, visual effects, and video page styles.
@@ -450,7 +464,9 @@ settings:
   topbar_switchers_desc: Control the switcher between BewlyCat and original Bilibili pages.
   topbar_actions: Action Icons & Notifications
   topbar_action_icon: Action
-  topbar_actions_desc: Set visibility, badge style, notification types, moments dropdown, and user menu options.
+  topbar_action_click_target: Click target
+  topbar_action_click_target_disabled_hint: Requires "Bewly pages" and "Open Bewly pages from top bar icons" to be enabled.
+  topbar_actions_desc: Set visibility, click target ("Follow settings" follows Dock and the page switcher, while "Bewly page" and "Original page" override independently), badge style, notification types, moments dropdown, and user menu options.
   topbar_user_menu: Top Bar User Menu
   topbar_display_settings: Mode & Display
   topbar_display_settings_desc: Choose top bar mode and adjust how the top bar appears and behaves across pages.
@@ -537,6 +553,18 @@ settings:
   moments_enable_live_preview_desc: Play a live preview when hovering over a live moment cover.
   moments_enable_video_preview: Preview video moments on hover
   moments_enable_video_preview_desc: Preview video moments and reposted videos on hover, with configurable trigger area, delay, and playback interactions.
+  moments_layout_preset: Layout preset
+  moments_layout_preset_desc: A single sidebar combines both sides. Immersive mode keeps only the feed and filters. Switching presets preserves widget positions and visibility settings.
+  moments_preset_double: Both sidebars (default)
+  moments_preset_left: Left sidebar only
+  moments_preset_right: Right sidebar only
+  moments_preset_immersive: Immersive
+  moments_sidebar_width: Sidebar width
+  moments_page_max_width: Maximum page width
+  moments_card_max_width: Maximum post width
+  moments_size_auto: Automatic
+  moments_show_pinned_users: Show pinned uploaders
+  moments_show_pinned_groups: Show following groups
   moments_grid_columns: Moments columns
   moments_tabs_position: Moments tabs position
   moments_start_from_last_seen: Start from where you left off
@@ -580,10 +608,10 @@ settings:
   moments_video_card_open_mode_opt:
     inherit: Follow moment cards
   group_moments_pinned_groups: Pinned Following Groups
-  group_moments_pinned_groups_desc: Pin up to 2 following groups next to "All posts" on the left of the Moments bar. Saved locally only.
+  group_moments_pinned_groups_desc: Pin up to two following groups. Saved on this device only.
   moments_pinned_groups: Pinned following groups
   group_moments_pinned_users: Pinned Uploaders
-  group_moments_pinned_users_desc: Manage uploaders pinned to the right side of the Moments bar by UID or name. The list is stored only on this device.
+  group_moments_pinned_users_desc: Manage pinned uploaders by UID or name. Saved on this device only.
   moments_pinned_users: Pinned uploaders
   btn:
     authorize: Authorize
@@ -597,9 +625,7 @@ settings:
   show_home_button_in_touch_mode: Show Home button
   show_home_button_in_touch_mode_desc: Show a Home button next to the top bar Logo to navigate directly to the homepage.
   open_top_bar_items_in_bewly: Open Bewly pages from top bar icons
-  open_top_bar_items_in_bewly_desc: When touch screen optimization is off, configure how the Moments, Favorites, History, and Watch Later icons (and "View ALL" in their popups) open their target pages. When disabled, all of them open original Bilibili pages.
-  top_bar_item_open_modes: Top bar icon page behavior
-  top_bar_item_open_modes_desc: Choose how Moments, Favorites, History, and Watch Later open from the top bar. "Bewly page" and "Original page" stay independent of Dock settings, while "Follow settings" follows Dock and the page switcher.
+  open_top_bar_items_in_bewly_desc: When enabled, choose "Follow settings", "Bewly page", or "Original page" for Moments, Favorites, History, and Watch Later icons (and "View ALL" in their popups) under "Action Icons & Notifications → Click target". When disabled, all of them open original Bilibili pages.
   top_bar_item_open_mode_opt:
     follow: Follow settings
     bewly: Bewly page
@@ -1177,7 +1203,7 @@ settings:
     pinned_removed: Unpinned {name}
     remove_pinned: Unpin {name}
     remove_pinned_title: Unpin
-    pinned_empty: No uploaders pinned. Pinned uploaders appear on the right of Moments.
+    pinned_empty: No uploaders pinned.
     blocked_already: This uploader is already blocked
     blocked_added: Blocked moments from {name}
     blocked_removed: Unblocked moments from {name}

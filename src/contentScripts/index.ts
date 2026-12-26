@@ -54,7 +54,7 @@ import { stripBilibiliLocaleUrl } from '~/utils/bilibiliLocale'
 import { cleanupBilibiliScripts } from '~/utils/bilibiliScriptCleanup'
 import {
   captureOriginalBilibiliTopBar,
-  ensureOriginalBilibiliTopBarAppended,
+  detachOriginalBilibiliTopBar,
   resetBilibiliTopBarInlineStyles,
   shouldShowOriginalBilibiliTopBar,
 } from '~/utils/bilibiliTopBar'
@@ -76,6 +76,7 @@ import {
 } from '~/utils/localWallpaper'
 import {
   getCookie,
+  getVideoNavigationKey,
   injectCSS,
   isCreativeCenterStyleOnlyIframe,
   isElectron,
@@ -92,6 +93,7 @@ import { initNativeFavoriteSeasonPlayAllIntercept } from '~/utils/nativeFavorite
 import { createPageSettingsPayload, writePageBootSnapshot } from '~/utils/pageSettingsProtocol'
 import { resolvePgcEpisodeVideoIds } from '~/utils/pgcEpisode'
 import { isPhotoViewerOpen } from '~/utils/photoViewer'
+import type { PlayerModeApplication } from '~/utils/player'
 import {
   applyAutoPlayByVideoType,
   applyDefaultCaptionState,
@@ -100,6 +102,7 @@ import {
   defaultMode,
   getVideoElement,
   handleVideoPageNavigation,
+  isNativeFullscreenOrWebFullscreenActive,
   isPlayerDisplayModeReady,
   isPlayerShowingEndingRecommendation,
   isVideoPage,
@@ -131,6 +134,7 @@ import {
 } from '~/utils/searchNavigation'
 import { mountShadowStyles } from '~/utils/shadowStyles'
 import { installShortcutListener, setupShortcutHandlers } from '~/utils/shortcuts'
+import { findPendingSsrRoot, SSR_HYDRATION_ATTRIBUTE } from '~/utils/ssrHydration'
 import { loadSvgIcons } from '~/utils/svgIconsLoader'
 import { openLinkInBackground } from '~/utils/tabs'
 import { initVerticalVideoZoom, resetVerticalVideoZoom } from '~/utils/verticalVideoZoom'
@@ -184,8 +188,13 @@ type BewlyHostElement = HTMLElement & {
 
 function disposeBewlyHost(element: Element) {
   const host = element as BewlyHostElement
-  host.__bewlyCatDisposeApp__?.()
-  host.remove()
+  try {
+    host.__bewlyCatDisposeApp__?.()
+  } catch (error) {
+    console.error('[BewlyCat] 卸载页面失败:', error)
+  } finally {
+    host.remove()
+  }
 }
 
 const contentScriptGlobal = globalThis as typeof globalThis & {
@@ -496,6 +505,9 @@ if (isElectronEnv) {
   let playerModeWaitStartedAt: number | undefined
   let playerModeReadyAfter: number | undefined
   let playerModeRetryTimer: ReturnType<typeof setTimeout> | undefined
+  let playerModeSsrObserver: MutationObserver | undefined
+  let playerModeSsrObservedRoot: HTMLElement | null = null
+  let playerModeSsrDeferredTimer: ReturnType<typeof setTimeout> | undefined
   let playerModeApplicationController: AbortController | undefined
   let playerModeApplicationPending = false
   let playbackBehaviorTimer: ReturnType<typeof setTimeout> | undefined
@@ -527,11 +539,15 @@ if (isElectronEnv) {
   // 设置水合后立即按需拉取当前语言包并同步全局 locale，避免宽屏提示等轻 DOM 文案和首屏 UI 出现未加载键名。
   const localeReady = settingsReady.then(() => setActiveLocale(settings.value.language))
 
-  void localeReady.then(() => {
-    playerModeSettingsReady = true
-    recordVideoVisitFromUrl(lastUrl)
-    applyDefaultPlayerMode()
-  })
+  void localeReady.then(
+    () => {
+      playerModeSettingsReady = true
+      recordVideoVisitFromUrl(lastUrl)
+      applyDefaultPlayerMode()
+    },
+    // 挂载流程统一处理语言包加载失败。
+    () => {},
+  )
 
   function setupPluginSearchLinkNavigation() {
     document.addEventListener(
@@ -938,6 +954,13 @@ if (isElectronEnv) {
     scheduleAddWatchLaterButton()
   }
 
+  function finishPlayerModeInitialization(navigationKey: string) {
+    applyPlayerModeCompanionSettings()
+    lastAppliedPlayerModeNavigationKey = navigationKey
+    autoContinuationNavigationKey = undefined
+    lastVideoEndedAt = 0
+  }
+
   function applyDefaultPlayerMode() {
     // iframe 抽屉会把父页面地址栏临时替换成视频 URL。父文档没有播放器，
     // 不能在这里准备宽屏 loading；真正的播放器模式由 iframe 自己负责。
@@ -994,25 +1017,21 @@ if (isElectronEnv) {
     if (isBewlyWidescreenActive()) {
       clearPlayerModeRetry()
       if (!visible) return
-      applyPlayerModeCompanionSettings()
-      lastAppliedPlayerModeNavigationKey = currentNavigationKey
+      finishPlayerModeInitialization(currentNavigationKey)
       return
     }
 
     if (playerModeApplicationPending) return
 
-    let targetPlayerMode = resolveNavigationPlayerMode()
-    if (isFestivalPage() && targetPlayerMode === 'bewlyWidescreen') targetPlayerMode = 'widescreen'
+    const resolveEffectivePlayerMode = (): DefaultVideoPlayerMode => {
+      const mode = resolveNavigationPlayerMode()
+      return isFestivalPage() && mode === 'bewlyWidescreen' ? 'widescreen' : mode
+    }
+    const targetPlayerMode = resolveEffectivePlayerMode()
 
-    const isInFullscreen = !!(
-      document.fullscreenElement || (document as any).webkitFullscreenElement
-    )
-    const webFullscreenBtn = document.querySelector(
-      '.bpx-player-ctrl-web,.bilibili-player-video-web-fullscreen',
-    ) as HTMLElement
-    const isInWebFullscreen = webFullscreenBtn?.classList.contains('bpx-state-entered')
+    const isInNativeFullscreen = isNativeFullscreenOrWebFullscreenActive()
 
-    if (targetPlayerMode === 'bewlyWidescreen' && !isInFullscreen && !isInWebFullscreen) {
+    if (targetPlayerMode === 'bewlyWidescreen' && !isInNativeFullscreen) {
       // 后台新标签页先盖住原生布局，切回的第一帧就不必先显示原生播放器。
       prepareBewlyWidescreenLoading()
     } else if (!isBewlyWidescreenActive()) {
@@ -1027,22 +1046,33 @@ if (isElectronEnv) {
     playerModeWaitStartedAt ??= Date.now()
 
     // 保留完整加载的优先时序，但慢图片等资源不能永久挡住已经就绪的播放器；
-    // 默认 Bewly 宽屏在播放器数据已就绪时即可进入后续头像/顶栏稳定校验，不必空等 window.load。
+    // 默认 Bewly 宽屏在播放器数据与 Vue 2 SSR 水合均已就绪时即可进入后续校验，不必空等 window.load。
     if (document.readyState === 'loading') {
       clearPlayerModeRetry()
       return
     }
+    const pendingSsrRoot =
+      targetPlayerMode === 'bewlyWidescreen' && document.readyState !== 'complete'
+        ? findPendingSsrRoot()
+        : null
     const isWidescreenReadyEarly =
-      targetPlayerMode === 'bewlyWidescreen' && isBewlyWidescreenReadyForLayout()
+      targetPlayerMode === 'bewlyWidescreen' && !pendingSsrRoot && isBewlyWidescreenReadyForLayout()
     const loadWaitRemaining = playerModeWaitStartedAt + playerModeLoadFallbackTimeout - Date.now()
     if (!isWidescreenReadyEarly && document.readyState !== 'complete' && loadWaitRemaining > 0) {
-      schedulePlayerModeRetry(
-        targetPlayerMode === 'bewlyWidescreen'
-          ? Math.min(widescreenReadinessRetryInterval, loadWaitRemaining)
-          : loadWaitRemaining,
-      )
+      if (pendingSsrRoot) {
+        observePlayerModePendingSsr(pendingSsrRoot)
+        schedulePlayerModeRetry(Math.min(1000, loadWaitRemaining))
+      } else {
+        clearPlayerModeSsrObserver()
+        schedulePlayerModeRetry(
+          targetPlayerMode === 'bewlyWidescreen'
+            ? Math.min(widescreenReadinessRetryInterval, loadWaitRemaining)
+            : loadWaitRemaining,
+        )
+      }
       return
     }
+    clearPlayerModeSsrObserver()
 
     playerModeReadyAfter ??= playerModeWaitStartedAt + playerModeLoadSettleDelay
     videoOwnerAvatarReadyDeadline ??= playerModeWaitStartedAt + videoOwnerAvatarReadyTimeout
@@ -1065,11 +1095,9 @@ if (isElectronEnv) {
     }
 
     // 如果播放器已经在全屏状态，跳过应用模式（避免互动视频退出全屏）
-    if (isInFullscreen || isInWebFullscreen) {
+    if (isInNativeFullscreen) {
       exitBewlyWidescreen()
-      autoContinuationNavigationKey = undefined
-      applyPlayerModeCompanionSettings()
-      lastAppliedPlayerModeNavigationKey = currentNavigationKey
+      finishPlayerModeInitialization(currentNavigationKey)
       return
     }
 
@@ -1102,28 +1130,33 @@ if (isElectronEnv) {
     const controller = new AbortController()
     playerModeApplicationController = controller
     playerModeApplicationPending = true
-    const application = {
+    const isCurrentApplicationValid = () =>
+      !controller.signal.aborted &&
+      settings.value.enablePlayerEnhancements &&
+      getVideoNavigationKey(location.href) === currentNavigationKey &&
+      lastAppliedPlayerModeNavigationKey !== currentNavigationKey &&
+      document.visibilityState === 'visible' &&
+      !document.documentElement.classList.contains(BEWLY_IFRAME_DRAWER_HOST_CLASS) &&
+      !isPlayerShowingEndingRecommendation()
+    const application: PlayerModeApplication = {
       signal: controller.signal,
       onSettled: () => {
         if (playerModeApplicationController === controller) playerModeApplicationPending = false
       },
+      // 手动切换后仍要让后续视频的 default 任务初始化弹幕、字幕和倍速。
       shouldApply: () =>
-        !controller.signal.aborted &&
-        getVideoNavigationKey(location.href) === currentNavigationKey &&
-        lastAppliedPlayerModeNavigationKey !== currentNavigationKey &&
-        document.visibilityState === 'visible' &&
-        !document.documentElement.classList.contains(BEWLY_IFRAME_DRAWER_HOST_CLASS) &&
-        !isPlayerShowingEndingRecommendation(),
+        isCurrentApplicationValid() && resolveEffectivePlayerMode() === targetPlayerMode,
       onApplied: () => {
         if (
           controller.signal.aborted ||
           getVideoNavigationKey(location.href) !== currentNavigationKey
         )
           return
-        applyPlayerModeCompanionSettings()
-        lastAppliedPlayerModeNavigationKey = currentNavigationKey
-        autoContinuationNavigationKey = undefined
-        lastVideoEndedAt = 0
+        finishPlayerModeInitialization(currentNavigationKey)
+      },
+      onFallback: () => {
+        if (!isCurrentApplicationValid()) return
+        finishPlayerModeInitialization(currentNavigationKey)
       },
     }
 
@@ -1162,11 +1195,53 @@ if (isElectronEnv) {
     true,
   )
 
+  function clearPlayerModeSsrObserver() {
+    playerModeSsrObserver?.disconnect()
+    playerModeSsrObserver = undefined
+    playerModeSsrObservedRoot = null
+    if (playerModeSsrDeferredTimer) {
+      clearTimeout(playerModeSsrDeferredTimer)
+      playerModeSsrDeferredTimer = undefined
+    }
+  }
+
+  function observePlayerModePendingSsr(ssrRoot: HTMLElement) {
+    if (playerModeSsrObservedRoot === ssrRoot && ssrRoot.isConnected && playerModeSsrObserver)
+      return
+
+    clearPlayerModeSsrObserver()
+    playerModeSsrObservedRoot = ssrRoot
+    playerModeSsrObserver = new MutationObserver(() => {
+      if (
+        playerModeSsrObservedRoot?.isConnected &&
+        playerModeSsrObservedRoot.hasAttribute(SSR_HYDRATION_ATTRIBUTE)
+      )
+        return
+
+      clearPlayerModeSsrObserver()
+      playerModeSsrDeferredTimer = setTimeout(() => {
+        playerModeSsrDeferredTimer = undefined
+        clearPlayerModeRetry()
+        applyDefaultPlayerMode()
+      }, 0)
+    })
+    playerModeSsrObserver.observe(ssrRoot, {
+      attributes: true,
+      attributeFilter: [SSR_HYDRATION_ATTRIBUTE],
+    })
+    if (ssrRoot.parentNode) {
+      playerModeSsrObserver.observe(ssrRoot.parentNode, {
+        childList: true,
+      })
+    }
+  }
+
   function clearPlayerModeRetry() {
     if (playerModeRetryTimer) {
       clearTimeout(playerModeRetryTimer)
       playerModeRetryTimer = undefined
     }
+    clearPlayerModeSsrObserver()
   }
 
   function schedulePlayerModeRetry(delay?: number) {
@@ -1258,27 +1333,6 @@ if (isElectronEnv) {
     // 只在视频页面初始化随机播放功能
     if (isCustomPlayPage() && settings.value.enableRandomPlay) {
       initRandomPlay()
-    }
-  }
-
-  function getVideoNavigationKey(url: string) {
-    try {
-      const urlObj = new URL(url)
-      if (!isPlayerModePage(urlObj.href)) return ''
-
-      const semanticParams = ['avid', 'bvid', 'cid', 'ep_id', 'oid', 'p', 'page', 'season_id']
-      const params = new URLSearchParams()
-
-      for (const param of semanticParams) {
-        const value = urlObj.searchParams.get(param)
-        if (value !== null) params.set(param, value)
-      }
-
-      const normalizedPathname = urlObj.pathname.replace(/\/+$/, '') || '/'
-      const query = params.toString()
-      return `${urlObj.origin}${normalizedPathname}${query ? `?${query}` : ''}`
-    } catch {
-      return url.split('?')[0].split('#')[0]
     }
   }
 
@@ -2049,37 +2103,61 @@ if (isElectronEnv) {
     }
   })
 
-  void settingsReady.then(() => {
-    if (settings.value.useOriginalBilibiliHomepage)
-      contentScriptGlobal.__BEWLYCAT_PAGE_LOADING__?.revealHomepage()
-    if (!isSupportedPages() && !isSupportedIframePages())
-      contentScriptGlobal.__BEWLYCAT_PAGE_LOADING__?.dispose()
-  })
+  const pageLoading = contentScriptGlobal.__BEWLYCAT_PAGE_LOADING__
+  void settingsReady.then(
+    () => {
+      if (settings.value.useOriginalBilibiliHomepage) pageLoading?.revealHomepage()
+      if (!isSupportedPages() && !isSupportedIframePages()) pageLoading?.dispose()
+      // 仅顶层自定义首页可抢在 DOMContentLoaded 前挂载，后续增强仍等待 DOM 解析完成。
+      if (isCustomHomepageTarget()) void mountBewlyUiOnce()
+    },
+    () => pageLoading?.dispose(),
+  )
 
-  async function onDOMLoaded() {
-    // 所有页面都先完成设置读取，避免启动期 watcher 基于默认值生成陈旧写入。
-    await settingsReady
+  let customHomepageStyleEl: HTMLStyleElement | undefined
+  let appMountPromise: Promise<boolean> | undefined
 
-    const changeHomePage =
-      !isInIframe() && !settings.value.useOriginalBilibiliHomepage && isHomePage()
-    document.documentElement.classList.toggle('bewly-custom-homepage', changeHomePage)
+  function isCustomHomepageTarget(): boolean {
+    return !isInIframe() && !settings.value.useOriginalBilibiliHomepage && isHomePage()
+  }
 
-    // 启用自定义首页时隐藏 B 站原始首页。
-    if (changeHomePage) {
-      // 移动端缺少 viewport 声明时会按 980px 排版后整体缩放，导致响应式断点失效。
-      ensureResponsiveViewport(document)
+  function waitForDocumentBody(): Promise<void> {
+    if (document.body) return Promise.resolve()
+    return new Promise((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!document.body) return
+        observer.disconnect()
+        resolve()
+      })
+      // document_start 可能早于根节点，body 出现后立即停止观察。
+      observer.observe(document.documentElement ?? document, {
+        childList: true,
+        subtree: !document.documentElement,
+      })
+    })
+  }
 
-      // 提前保存原始顶栏，以便需要时重新挂载。
-      captureOriginalBilibiliTopBar(document)
+  function rollbackCustomHomepageTakeover() {
+    customHomepageStyleEl?.remove()
+    customHomepageStyleEl = undefined
+    // 新版扩展已替换宿主时，保留新宿主对页面的接管。
+    if (document.getElementById('bewly')) return
+    document.documentElement.classList.remove(
+      'bewly-custom-homepage',
+      'bewly-scroll-locked',
+      'bewly-iframe-page-active',
+      'remove-top-bar',
+      'remove-custom-navbar',
+    )
+    detachOriginalBilibiliTopBar(document)
+  }
 
-      // 方案选择：
-      // 方案 1: 清理脚本 + 删除 DOM（可能更彻底，但有风险）
-      // 方案 2: CSS 隐藏（更安全，性能更好，推荐）
+  function applyCustomHomepageTakeover() {
+    // 移动端缺少 viewport 声明时会按 980px 排版后整体缩放，导致响应式断点失效。
+    ensureResponsiveViewport(document)
 
-      // 方案2：CSS 完整隐藏原站首页根节点，不再把 #app / .bili-feed4 保活露出。
-      // 原版顶栏需要用时再 portal 到 body（见 ensureOriginalBilibiliTopBarAppended），
-      // 避免「半隐藏的 B 站首页 Vue 树」与自定义首页双开抢资源。
-      injectCSS(`
+    document.documentElement.classList.add('bewly-custom-homepage')
+    customHomepageStyleEl = injectCSS(`
       /* 自定义首页使用浏览器原生文档滚动，避免固定视口容器与双滚动桥带来的每帧同步开销。 */
       html.bewly-custom-homepage {
         width: 100% !important;
@@ -2126,50 +2204,37 @@ if (isElectronEnv) {
         pointer-events: auto !important;
       }
     `)
+  }
 
-      // 温和的脚本清理（可选，减少后台资源消耗）
+  function mountBewlyUiOnce(): Promise<boolean> {
+    if (appMountPromise) return appMountPromise
+
+    appMountPromise = (async () => {
+      try {
+        await localeReady
+        await waitForDocumentBody()
+        if (isSupportedPages() || isSupportedIframePages()) await injectApp()
+        return true
+      } catch (error) {
+        if (customHomepageStyleEl || isCustomHomepageTarget()) rollbackCustomHomepageTakeover()
+        console.error('[BewlyCat] 页面初始化失败:', error)
+        return false
+      } finally {
+        pageLoading?.dispose()
+      }
+    })()
+    return appMountPromise
+  }
+
+  async function onDOMLoaded() {
+    const mounted = await mountBewlyUiOnce()
+    if (!mounted) return
+
+    // 若自定义首页已在 DOMContentLoaded 前提前挂载，此处补齐依赖原站 DOM 解析完成的顶栏捕获与清理。
+    if (isCustomHomepageTarget()) {
+      captureOriginalBilibiliTopBar(document)
       cleanupBilibiliScripts()
-
-      // 只有「顶栏可见性 + 原版顶栏」同时开启时才 portal 原生顶栏。
-      if (
-        shouldShowOriginalBilibiliTopBar(
-          settings.value.enableTopBarModule,
-          settings.value.enableTopBar,
-          settings.value.useOriginalBilibiliTopBar,
-        )
-      ) {
-        ensureOriginalBilibiliTopBarAppended(document)
-      }
-
-      // 如果要使用方案1（删除DOM），取消注释以下代码并注释掉上面的 CSS 方案：
-      /*
-    // 清理 B 站脚本资源，避免内存泄漏和性能问题
-    cleanupBilibiliScripts()
-
-    // 延迟一小段时间，让清理逻辑生效
-    await new Promise(resolve => setTimeout(resolve, 100))
-
-    // Remove the original Bilibili homepage
-    document.body.innerHTML = ''
-
-    // Remove the Bilibili Evolved homepage & Bilibili-Gate homepage
-    injectCSS(`
-      .home-redesign-base, .bilibili-gate-root {
-        display: none !important;
-      }
-    `)
-
-    ensureOriginalBilibiliTopBarAppended(document)
-    */
     }
-
-    // 确保首屏语言包就绪后再挂载 UI 与轻 DOM 增强，避免首次渲染闪现未翻译键名。
-    await localeReady
-
-    // 首屏 UI 不等待空闲回调，否则繁忙页面会长时间保留原站外观。
-    if (isSupportedPages() || isSupportedIframePages()) injectApp()
-
-    contentScriptGlobal.__BEWLYCAT_PAGE_LOADING__?.dispose()
 
     // 需早于快捷键注册与宽屏布局：接管侧栏面板并优先处理沉浸式切换按键
     initImmersiveFeedFrame()
@@ -2235,7 +2300,6 @@ if (isElectronEnv) {
 
   function initializePage() {
     void onDOMLoaded().catch((error) => {
-      contentScriptGlobal.__BEWLYCAT_PAGE_LOADING__?.dispose()
       console.error('[BewlyCat] 页面初始化失败:', error)
     })
   }
@@ -2245,7 +2309,18 @@ if (isElectronEnv) {
     document.addEventListener('DOMContentLoaded', initializePage, { once: true })
   }
 
-  function injectApp() {
+  async function injectApp() {
+    const useViewportLayout = isCustomHomepageTarget()
+    const deadline = useViewportLayout
+      ? (pageLoading?.timeoutSignal ?? AbortSignal.timeout(8000))
+      : undefined
+    deadline?.throwIfAborted()
+    let onHomepageReady: (() => void) | undefined
+    const app = createApp(App, { onHomepageReady: () => onHomepageReady?.() })
+    await setupApp(app)
+    app.use(components)
+    deadline?.throwIfAborted()
+
     const bewlyElArr: NodeListOf<Element> = document.querySelectorAll('#bewly')
     // The page can retain a host from a previous add-on version or from a Dev ↔
     // production switch. Keeping either one creates duplicate #bewly elements,
@@ -2266,10 +2341,9 @@ if (isElectronEnv) {
     syncDarkHostAppearance(container)
 
     const root = document.createElement('div')
-    const useViewportLayout =
-      !isInIframe() && !settings.value.useOriginalBilibiliHomepage && isHomePage()
 
     if (useViewportLayout) {
+      applyCustomHomepageTakeover()
       container.classList.add('bewly-viewport-host')
       Object.assign(container.style, {
         position: 'relative',
@@ -2309,20 +2383,41 @@ if (isElectronEnv) {
         console.error('[BewlyCat] 加载 SVG 图标集失败:', error)
       })
 
-    document.body.appendChild(container)
-
-    const app = createApp(App)
-    setupApp(app)
-    app.use(components)
-    app.mount(root)
-
-    let appDisposed = false
+    let mounted = false
     container.__bewlyCatDisposeApp__ = () => {
-      if (appDisposed) return
-      appDisposed = true
-      disposeShadowStyles?.()
-      app.unmount()
       delete container.__bewlyCatDisposeApp__
+      disposeShadowStyles?.()
+      if (mounted) app.unmount()
+    }
+
+    const previousErrorHandler = app.config.errorHandler
+    let abortMount: (() => void) | undefined
+    try {
+      document.body.appendChild(container)
+      if (!deadline) {
+        app.mount(root)
+        mounted = true
+        return
+      }
+
+      // Vue 生产版可能只渲染注释占位。等首个页面组件真正挂载，不等待其接口数据。
+      await new Promise<void>((resolve, reject) => {
+        onHomepageReady = () => queueMicrotask(resolve)
+        abortMount = () => reject(new Error('自定义首页挂载超时'))
+        deadline.addEventListener('abort', abortMount, { once: true })
+        app.config.errorHandler = reject
+        app.mount(root)
+        mounted = true
+        if (!root.querySelector('#bewly-wrapper')) reject(new Error('自定义首页根节点挂载失败'))
+      })
+      if (!container.isConnected) throw new Error('自定义首页宿主已移除')
+    } catch (error) {
+      disposeBewlyHost(container)
+      throw error
+    } finally {
+      onHomepageReady = undefined
+      if (abortMount) deadline?.removeEventListener('abort', abortMount)
+      app.config.errorHandler = previousErrorHandler
     }
   }
 

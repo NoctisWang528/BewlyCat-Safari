@@ -30,6 +30,7 @@ import {
   localWallpapersLoaded,
   restoreLocalWallpapers,
 } from '~/utils/localWallpaper'
+import { normalizeMomentsLayout } from '~/utils/momentsLayout'
 import {
   applyPendingSettingsMigrations,
   formatSettingsMigrationConfirmMessage,
@@ -194,12 +195,22 @@ function normalizeImportedValue(
   }
 
   if (current === null) {
+    if (key === 'momentsShowPinnedUsers' || key === 'momentsShowPinnedGroups') {
+      return typeof imported === 'boolean' || imported === null
+        ? { compatible: true, value: imported }
+        : { compatible: false }
+    }
     if (key === 'savedVideoAspectRatio') {
       const compatible =
         imported === null || imported === '0:0' || imported === '4:3' || imported === '16:9'
       return compatible ? { compatible: true, value: imported } : { compatible: false }
     }
     return imported === null ? { compatible: true, value: null } : { compatible: false }
+  }
+
+  if (key === 'momentsLayout') {
+    if (!isRecord(imported)) return { compatible: false }
+    return { compatible: true, value: normalizeMomentsLayout(imported) }
   }
 
   if (isRecord(current)) {
@@ -392,11 +403,22 @@ function handleImportFile(event: Event) {
         (wallpaperBackup == null && darkWallpaperBackup == null) ||
         (await restoreBackupWallpapers(wallpaperBackup, darkWallpaperBackup, recognizedSettings))
 
+      // 导入会与本机设置合并。旧备份只有横幅总开关，需覆盖本机已迁移的两个独立开关。
+      const importedCount = Object.keys(recognizedSettings).length
+      if (
+        typeof recognizedSettings.momentsShowUpList === 'boolean' &&
+        !Object.hasOwn(importedSettings, 'momentsLayout') &&
+        !Object.hasOwn(importedSettings, 'momentsShowPinnedUsers') &&
+        !Object.hasOwn(importedSettings, 'momentsShowPinnedGroups')
+      ) {
+        recognizedSettings.momentsShowPinnedUsers = recognizedSettings.momentsShowUpList
+        recognizedSettings.momentsShowPinnedGroups = recognizedSettings.momentsShowUpList
+      }
       await importSettingsStorage(recognizedSettings)
 
       toast.success(
         t('settings.maintenance.import_success', {
-          imported: Object.keys(recognizedSettings).length,
+          imported: importedCount,
           ignored: ignoredCount,
         }),
       )

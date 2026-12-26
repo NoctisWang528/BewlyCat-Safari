@@ -7,7 +7,7 @@ import {
   useThrottleFn,
 } from '@vueuse/core'
 import type { Ref } from 'vue'
-import { provide, ref, shallowRef, watch } from 'vue'
+import { onScopeDispose, provide, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ConfirmDialogOverlay from '~/components/ConfirmDialogOverlay.vue'
@@ -76,7 +76,10 @@ import {
   scrollToTop,
 } from '~/utils/main'
 import emitter from '~/utils/mitt'
-import { navigateToPluginSearchResults } from '~/utils/searchNavigation'
+import {
+  isCommittedHistoryNavigationEvent,
+  navigateToPluginSearchResults,
+} from '~/utils/searchNavigation'
 import {
   applyPendingSettingsMigrations,
   formatSettingsMigrationConfirmMessage,
@@ -89,6 +92,13 @@ import { isVideoPageGlassStyleEnabled } from '~/utils/videoPageDesign'
 
 import { setupNecessarySettingsWatchers } from './necessarySettingsWatchers'
 
+const emit = defineEmits<{ homepageReady: [] }>()
+
+function handlePageComponentMounted(page: AppPage) {
+  // Home.vue 内部还有二级异步栏目组件，待当前活跃栏目挂载后再通知首屏就绪。
+  if (page === AppPage.Home) return
+  emit('homepageReady')
+}
 const mainStore = useMainStore()
 const settingsStore = useSettingsStore()
 const topBarStore = useTopBarStore()
@@ -100,13 +110,39 @@ const { t } = useI18n()
 // Track overlay state on #bewly for shortcut isolation and to raise the fixed
 // homepage viewport host above the teleported native top bar; non-homepage
 // pages leave #bewly without a stacking context so video glass backgrounds stay behind native content.
+// Keep `settings-open` until the modal leave transition finishes so the fading-out
+// overlay does not drop behind the teleported native top bar.
+const settingsOverlayInDom = ref(false)
+
+function syncSettingsOpenHostClass(open: boolean) {
+  document.getElementById('bewly')?.classList.toggle('settings-open', open)
+}
+
 watch(
   settingsOverlayVisible,
   (visible) => {
-    document.getElementById('bewly')?.classList.toggle('settings-open', visible)
+    if (visible || !settingsOverlayInDom.value) {
+      syncSettingsOpenHostClass(visible)
+    }
   },
   { immediate: true },
 )
+
+function handleSettingsOverlayBeforeEnter() {
+  settingsOverlayInDom.value = true
+  syncSettingsOpenHostClass(true)
+}
+
+function handleSettingsOverlayAfterLeave() {
+  settingsOverlayInDom.value = false
+  if (!settingsOverlayVisible.value) {
+    syncSettingsOpenHostClass(false)
+  }
+}
+
+onUnmounted(() => {
+  syncSettingsOpenHostClass(false)
+})
 
 // `useDark()` 负责区分「插件 UI 暗色」与「原站宿主文档暗色」；App 始终读取插件自身 UI 的有效明暗状态。
 const currentPageUrl = ref(window.location.href)
@@ -216,6 +252,8 @@ onUnmounted(() => {
 const { isDark } = useDark()
 const searchFocusOverlayActive = ref(false)
 const pageWallpaperReady = ref(false)
+const pageWallpaperFailed = ref(false)
+const homeSearchWallpaperFailed = ref(false)
 const useBlendedPageControls = computed(
   () =>
     settings.value.enableFrostedGlass &&
@@ -231,7 +269,9 @@ const { activeConfirmDialog, showConfirmDialog, finishConfirmDialog } = useConfi
 onKeyStroke(
   'Escape',
   (e: KeyboardEvent) => {
-    if (!isLayoutEditing.value) return
+    // 点击遮罩后焦点可能落在 body，仍由原生 dialog 处理 Escape。
+    if (!isLayoutEditing.value || arrangingMoments.value) return
+    if (momentsEditSettingsOpen.value) return
     e.preventDefault()
     e.stopPropagation()
     e.stopImmediatePropagation()
@@ -331,34 +371,34 @@ const pageControlWallpaperMask = computed(() => {
 
 // 清理搜索相关的URL参数（仅在首页生效）
 function clearSearchParamsFromUrl() {
-  // 只在首页清理搜索参数，避免影响其他B站页面（如搜索结果页）
-  if (!isHomePage() || isSearchResultsPage()) {
+  // 只在首页清理搜索参数，避免影响搜索结果页等其他B站页面
+  if (!isHomePage() || activatedPage.value === AppPage.SearchResults || isSearchResultsPage()) {
     return
   }
 
-  const urlParams = new URLSearchParams(window.location.search)
-  const hasSearchParams =
-    urlParams.has('keyword') ||
-    urlParams.has('category') ||
-    urlParams.has('user_order') ||
-    urlParams.has('user_type') ||
-    urlParams.has('search_type') ||
-    urlParams.has('live_room_order') ||
-    urlParams.has('live_user_order') ||
-    urlParams.has('pn')
+  const url = new URL(window.location.href)
+  const searchParamKeys = [
+    'keyword',
+    'category',
+    'user_order',
+    'user_type',
+    'search_type',
+    'live_room_order',
+    'live_user_order',
+    'pn',
+  ] as const
+
+  let hasSearchParams = false
+  for (const key of searchParamKeys) {
+    if (url.searchParams.has(key)) {
+      url.searchParams.delete(key)
+      hasSearchParams = true
+    }
+  }
 
   if (hasSearchParams) {
-    urlParams.delete('keyword')
-    urlParams.delete('category')
-    urlParams.delete('user_order')
-    urlParams.delete('user_type')
-    urlParams.delete('search_type')
-    urlParams.delete('live_room_order')
-    urlParams.delete('live_user_order')
-    urlParams.delete('pn')
     // 注意：不要删除 'page' 参数，它用于 dock 的页面切换
-    const newUrl = `${window.location.pathname}?${urlParams.toString()}`
-    window.history.replaceState({}, '', newUrl)
+    window.history.replaceState(window.history.state, '', url.href)
   }
 }
 
@@ -405,23 +445,39 @@ const homeActivatedPage = ref<HomeSubPage>(
 const homeActivatedPageTouched = ref<boolean>(initialHomeTab !== null)
 const isHomeTabSwitching = ref<boolean>(false)
 
-function syncNavigationFromUrl() {
-  // 注入层的 pushstate 事件在原生方法执行前派发，延后读取最终地址。
-  queueMicrotask(() => {
-    // 抽屉打开期间会临时改写地址栏，宿主文档本身并未跳转，避免将首页误判为视频页。
-    if (document.documentElement.classList.contains(BEWLY_IFRAME_DRAWER_HOST_CLASS)) return
-    currentPageUrl.value = window.location.href
-    if (!isCurrentHomePage.value) return
-    const page = getPageParam()
-    if (page) activatedPage.value = page
-    pageViewOverride.value = getPageViewOverrideParam()
-    if (page === AppPage.Home) {
-      const tab = getHomeTabParam()
-      homeActivatedPage.value =
-        tab ?? getDefaultHomeSubPage(settings.value.homePageTabVisibilityList)
-      homeActivatedPageTouched.value = tab !== null
-    }
-  })
+function applyNavigationFromUrl() {
+  // 抽屉打开期间会临时改写地址栏，宿主文档本身并未跳转，避免将首页误判为视频页。
+  if (document.documentElement.classList.contains(BEWLY_IFRAME_DRAWER_HOST_CLASS)) return
+  currentPageUrl.value = window.location.href
+  if (!isCurrentHomePage.value) return
+  const page = getPageParam()
+  const resolvedPage = page ?? getDefaultAppPage()
+  activatedPage.value = resolvedPage
+  pageViewOverride.value = getPageViewOverrideParam()
+  if (resolvedPage === AppPage.Home) {
+    const tab = getHomeTabParam()
+    homeActivatedPage.value = tab ?? getDefaultHomeSubPage(settings.value.homePageTabVisibilityList)
+    homeActivatedPageTouched.value = tab !== null
+  }
+  if (resolvedPage !== AppPage.Search && resolvedPage !== AppPage.SearchResults) {
+    topBarStore.searchKeyword = ''
+  }
+}
+
+function syncNavigationFromUrl(event?: Event) {
+  // popstate / hashchange 与插件已提交的 pushState 均在地址更新后派发，同步更新页面状态，
+  // 避免微任务窗口内 syncNavigationUrl 按旧 activatedPage 删掉 ?page=SearchResults。
+  // 注入层的 pushstate / replacestate 事件在原生方法执行前派发，延后读取最终地址。
+  if (
+    !event ||
+    event.type === 'popstate' ||
+    event.type === 'hashchange' ||
+    isCommittedHistoryNavigationEvent(event)
+  ) {
+    applyNavigationFromUrl()
+    return
+  }
+  queueMicrotask(applyNavigationFromUrl)
 }
 useEventListener(window, 'pushstate', syncNavigationFromUrl)
 useEventListener(window, 'replacestate', syncNavigationFromUrl)
@@ -444,6 +500,7 @@ const ApiErrorDetailsDialog = defineAsyncComponent(
 const SettingsOverlay = defineAsyncComponent(
   () => import('~/components/Settings/SettingsOverlay.vue'),
 )
+const MomentsLayoutEditor = defineAsyncComponent(() => import('./Moments/MomentsLayoutEditor.vue'))
 const pages = {
   [AppPage.Home]: defineAsyncComponent(() => import('./Home/Home.vue')),
   [AppPage.Search]: defineAsyncComponent(() => import('./Search/Search.vue')),
@@ -451,7 +508,7 @@ const pages = {
   [AppPage.Anime]: defineAsyncComponent(() => import('./Anime/Anime.vue')),
   [AppPage.History]: defineAsyncComponent(() => import('./History/History.vue')),
   [AppPage.WatchLater]: defineAsyncComponent(() => import('./WatchLater/WatchLater.vue')),
-  [AppPage.Favorites]: defineAsyncComponent(() => import('./Favorites/Favorites.vue')),
+  [AppPage.Favorites]: defineAsyncComponent(() => import('./Favorites/FavoritesPage.vue')),
   [AppPage.Moments]: defineAsyncComponent(() => import('./Moments/Moments.vue')),
 }
 const activeApiErrorSource = useActiveApiErrorSource()
@@ -1423,6 +1480,18 @@ const showBewlyPage = computed((): boolean => {
   return isCurrentHomePage.value && !settings.value.useOriginalBilibiliHomepage
 })
 
+const canArrangeMoments = computed(
+  () => isLayoutEditing.value && showBewlyPage.value && activatedPage.value === AppPage.Moments,
+)
+// 从动态页编辑入口打开设置时，先让设置浮层接管快捷键和点击，关闭后继续编辑。
+const momentsEditSettingsOpen = computed(
+  () => canArrangeMoments.value && settingsOverlayVisible.value,
+)
+const arrangingMoments = ref(false)
+watch(canArrangeMoments, (available) => {
+  if (!available) arrangingMoments.value = false
+})
+
 watch(
   iframePageURL,
   (url) => {
@@ -1638,6 +1707,7 @@ function focusScrollViewport(options: { force?: boolean } = {}) {
 const isFirstTimeActivatedPageChange = ref<boolean>(true)
 function syncNavigationUrl() {
   if (!isHomePage() || settings.value.useOriginalBilibiliHomepage) return
+  if (document.documentElement.classList.contains(BEWLY_IFRAME_DRAWER_HOST_CLASS)) return
 
   const url = new URL(window.location.href)
   // 停留在默认首页及默认标签时不写入参数，切换后再记录 page/tab；顶栏强制 Bewly 视图时一并保留 view 参数。
@@ -1726,6 +1796,20 @@ watch(
   { immediate: true, flush: 'post' },
 )
 
+let managedBiliHeaderVisibility: {
+  element: HTMLElement
+  value: string
+  priority: string
+} | null = null
+
+function restoreManagedBiliHeaderVisibility() {
+  if (!managedBiliHeaderVisibility) return
+  const { element, value, priority } = managedBiliHeaderVisibility
+  managedBiliHeaderVisibility = null
+  if (value) element.style.setProperty('visibility', value, priority)
+  else element.style.removeProperty('visibility')
+}
+
 watch(
   [
     () => showTopBar.value,
@@ -1735,20 +1819,36 @@ watch(
   () => {
     // Remove the original Bilibili top bar when using original bilibili page to avoid two top bars showing
     const biliHeader = document.querySelector('.bili-header') as HTMLElement | null
-    if (biliHeader && isHomePage()) {
-      if (
-        isCurrentPageUsingOriginalBiliPage.value &&
-        !isInIframe() &&
-        !settings.value.useOriginalBilibiliHomepage
-      ) {
-        biliHeader.style.visibility = 'hidden'
-      } else {
-        biliHeader.style.visibility = 'visible'
+    const shouldHideBiliHeader = Boolean(
+      biliHeader &&
+      isHomePage() &&
+      isCurrentPageUsingOriginalBiliPage.value &&
+      !isInIframe() &&
+      !settings.value.useOriginalBilibiliHomepage,
+    )
+
+    if (
+      managedBiliHeaderVisibility &&
+      (!shouldHideBiliHeader || managedBiliHeaderVisibility.element !== biliHeader)
+    ) {
+      restoreManagedBiliHeaderVisibility()
+    }
+
+    if (shouldHideBiliHeader && biliHeader) {
+      if (!managedBiliHeaderVisibility) {
+        managedBiliHeaderVisibility = {
+          element: biliHeader,
+          value: biliHeader.style.getPropertyValue('visibility'),
+          priority: biliHeader.style.getPropertyPriority('visibility'),
+        }
       }
+      biliHeader.style.visibility = 'hidden'
     }
   },
   { immediate: true },
 )
+
+onScopeDispose(restoreManagedBiliHeaderVisibility)
 
 // Setup necessary settings watchers
 setupNecessarySettingsWatchers()
@@ -1815,6 +1915,7 @@ function handleDockItemClick(dockItem: DockItem) {
   if (dockItem.openInNewTab) {
     openLinkToNewTab(`https://www.bilibili.com/?page=${dockItem.page}`)
   } else {
+    const previousPage = activatedPage.value
     const hadPageViewOverride = pageViewOverride.value !== null
     pageViewOverride.value = null
 
@@ -1836,20 +1937,12 @@ function handleDockItemClick(dockItem: DockItem) {
 
     // When not opened in a new tab, change the `activatedPage`
     activatedPage.value = dockItem.page
-    if (hadPageViewOverride) syncNavigationUrl()
+    if (previousPage !== dockItem.page || hadPageViewOverride) syncNavigationUrl()
 
     // Clear search keyword and URL params when switching to/from search pages (only on homepage)
-    if (isHomePage() && !isSearchResultsPage()) {
-      // 从 SearchResults 返回 Search 页面时清理搜索参数
-      if (dockItem.page === AppPage.Search) {
-        topBarStore.searchKeyword = ''
-        clearSearchParamsFromUrl()
-      }
-      // 从 Search/SearchResults 切换到其他页面时清理搜索参数
-      else if (dockItem.page !== AppPage.SearchResults) {
-        topBarStore.searchKeyword = ''
-        clearSearchParamsFromUrl()
-      }
+    if (isHomePage() && !isSearchResultsPage() && dockItem.page !== AppPage.SearchResults) {
+      topBarStore.searchKeyword = ''
+      clearSearchParamsFromUrl()
     }
   }
 }
@@ -2073,6 +2166,9 @@ watchEffect((onCleanUp) => {
 provide<BewlyAppProvider>('BEWLY_APP', {
   activatedPage,
   isCurrentPageUsingOriginalBiliPage,
+  showBewlyPage,
+  pageWallpaperFailed,
+  homeSearchWallpaperFailed,
   openBewlyPage,
   clearPageViewOverride,
   homeActivatedPage,
@@ -2279,6 +2375,7 @@ if (settings.value.cleanUrlArgument) {
       <AppBackground
         :activated-page="activatedPage"
         @wallpaper-ready="pageWallpaperReady = $event"
+        @wallpaper-failed="pageWallpaperFailed = $event"
       />
     </div>
     <div
@@ -2345,8 +2442,13 @@ if (settings.value.cleanUrlArgument) {
       />
     </div>
 
+    <MomentsLayoutEditor
+      v-if="canArrangeMoments && arrangingMoments"
+      @close="arrangingMoments = false"
+      @save="exitLayoutEditMode"
+    />
     <div
-      v-if="isLayoutEditing"
+      v-if="isLayoutEditing && !momentsEditSettingsOpen"
       class="layout-edit-helper"
       :class="{ 'layout-edit-helper--dock-left': settings.dockPosition === 'left' }"
       data-layout-edit-control
@@ -2362,6 +2464,16 @@ if (settings.value.cleanUrlArgument) {
         "
         class="layout-edit-quick-actions"
       >
+        <button
+          v-if="canArrangeMoments"
+          type="button"
+          class="layout-edit-quick-action"
+          aria-haspopup="dialog"
+          @click="arrangingMoments = true"
+        >
+          <Icon icon="mingcute:layout-grid-line" aria-hidden="true" />
+          <span>{{ $t('layout_editor.moments_arrange') }}</span>
+        </button>
         <button
           v-if="settings.enableTopBarModule"
           type="button"
@@ -2520,7 +2632,16 @@ if (settings.value.cleanUrlArgument) {
                 @mousedown.self="handlePageBackgroundMouseDown"
               >
                 <Transition name="page-fade">
-                  <Component :is="pages[activatedPage]" :key="activatedPage" />
+                  <Component
+                    :is="pages[activatedPage]"
+                    :key="activatedPage"
+                    @vue:mounted="handlePageComponentMounted(activatedPage)"
+                    v-on="
+                      activatedPage === AppPage.Home
+                        ? { homepageReady: () => emit('homepageReady') }
+                        : {}
+                    "
+                  />
                 </Transition>
 
                 <!-- ✅ IntersectionObserver 哨兵：用于检测滚动到底部，避免在 RAF 中读取 scrollHeight -->
@@ -2536,6 +2657,7 @@ if (settings.value.cleanUrlArgument) {
           <IframePage
             ref="iframePageRef"
             :url="iframePageURL"
+            @vue:mounted="emit('homepageReady')"
             @scroll="topBarRef?.handleScroll($event)"
             @scrollbar-gutter="iframeScrollbarGutter = $event"
           />
@@ -2562,16 +2684,22 @@ if (settings.value.cleanUrlArgument) {
       @close="activeApiErrorSource = null"
     />
 
-    <KeepAlive>
-      <SettingsOverlay
-        v-if="settingsOverlayVisible"
-        style="z-index: var(--bew-z-settings)"
-        :page-url="currentPageUrl"
-        :pending-navigation="settingsOverlayTarget"
-        @update:pending-navigation="settingsOverlayTarget = $event"
-        @close="settingsOverlayVisible = false"
-      />
-    </KeepAlive>
+    <Transition
+      name="modal"
+      @before-enter="handleSettingsOverlayBeforeEnter"
+      @after-leave="handleSettingsOverlayAfterLeave"
+    >
+      <KeepAlive>
+        <SettingsOverlay
+          v-if="settingsOverlayVisible"
+          style="z-index: var(--bew-z-settings)"
+          :page-url="currentPageUrl"
+          :pending-navigation="settingsOverlayTarget"
+          @update:pending-navigation="settingsOverlayTarget = $event"
+          @close="settingsOverlayVisible = false"
+        />
+      </KeepAlive>
+    </Transition>
 
     <!-- Static confirm overlay: no Transition/Teleport (see useConfirmDialogHost). -->
     <ConfirmDialogOverlay

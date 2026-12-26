@@ -14,7 +14,8 @@ import browser from 'webextension-polyfill'
 import type { StorageRef } from '~/composables/useStorageLocal'
 import { isBackgroundUnavailableError, sendMessage } from '~/utils/messaging'
 import type {
-  SettingsStoragePatch,
+  SettingsStoragePatchOperation,
+  SettingsStoragePatchRequest,
   SettingsStoragePatchResponse,
 } from '~/utils/settingsStorageProtocol'
 import {
@@ -144,7 +145,8 @@ export function useSettingsStorage<T extends object>(
   let observedValue = snapshot.value
   let writeTimer: ReturnType<typeof setTimeout> | undefined
   let queuedPatch = createEmptySettingsStoragePatch()
-  let inFlightPatch: SettingsStoragePatch | null = null
+  let pendingOperations: SettingsStoragePatchOperation[] = []
+  let inFlightOperations: SettingsStoragePatchOperation[] | null = null
   const clientId = createClientId()
   let nextOperationId = 1
   let ready = false
@@ -184,7 +186,7 @@ export function useSettingsStorage<T extends object>(
     if (isSettingsStoragePatchEmpty(patch)) return
     queuedPatch = mergeSettingsStoragePatches(queuedPatch, patch)
 
-    // 只延后滑块的持久化；界面和页面注入仍即时预览。普通修改会一起立即提交。
+    // 只延后连续调整的持久化；界面和页面注入仍即时预览。普通修改会一起立即提交。
     cancelWriteTimer()
     const debouncedKeys = options.debouncedKeys
     if (
@@ -203,7 +205,12 @@ export function useSettingsStorage<T extends object>(
     // 后台结果可能早于本轮 watch 执行，先保留尚未进入补丁队列的本地修改。
     if (!disposed) captureLocalChanges()
     let nextValue = canonicalValue
-    if (inFlightPatch) nextValue = applySettingsStoragePatch(nextValue, inFlightPatch)
+    if (inFlightOperations) {
+      for (const operation of inFlightOperations)
+        nextValue = applySettingsStoragePatch(nextValue, operation.patch)
+    }
+    for (const operation of pendingOperations)
+      nextValue = applySettingsStoragePatch(nextValue, operation.patch)
     if (!isSettingsStoragePatchEmpty(queuedPatch))
       nextValue = applySettingsStoragePatch(nextValue, queuedPatch)
     const normalizedValue = updateReactiveValue(nextValue)
@@ -237,7 +244,8 @@ export function useSettingsStorage<T extends object>(
     canonicalFingerprint = null
     canonicalValue = asRecord(defaults)
     queuedPatch = createEmptySettingsStoragePatch()
-    inFlightPatch = null
+    pendingOperations = []
+    inFlightOperations = null
     // 存储被清空或替换时，旧 epoch 中尚未批处理的修改也必须一起丢弃。
     cancelWriteTimer()
     observedValue = snapshot.value
@@ -277,21 +285,35 @@ export function useSettingsStorage<T extends object>(
       !ready ||
       !persistenceReady ||
       writeTimer !== undefined ||
-      inFlightPatch ||
-      isSettingsStoragePatchEmpty(queuedPatch)
+      inFlightOperations ||
+      (pendingOperations.length === 0 && isSettingsStoragePatchEmpty(queuedPatch))
     )
       return
 
-    const patch = queuedPatch
-    const generation = storageGeneration
-    queuedPatch = createEmptySettingsStoragePatch()
-    inFlightPatch = patch
-    const request = {
-      clientId,
-      epoch: currentEpoch,
-      operationId: nextOperationId++,
-      patch,
+    const operations = [...pendingOperations]
+    pendingOperations = []
+    if (!isSettingsStoragePatchEmpty(queuedPatch)) {
+      operations.push({
+        operationId: nextOperationId++,
+        patch: queuedPatch,
+      })
+      queuedPatch = createEmptySettingsStoragePatch()
     }
+    const generation = storageGeneration
+    inFlightOperations = operations
+    const request: SettingsStoragePatchRequest =
+      operations.length === 1
+        ? {
+            clientId,
+            epoch: currentEpoch,
+            operationId: operations[0].operationId,
+            patch: operations[0].patch,
+          }
+        : {
+            clientId,
+            epoch: currentEpoch,
+            operations,
+          }
 
     try {
       const response = await sendWithRetry<SettingsStoragePatchResponse>(
@@ -299,6 +321,7 @@ export function useSettingsStorage<T extends object>(
         request,
         generation,
       )
+      if (inFlightOperations !== operations) return
       if (!isPatchResponse(response)) throw new TypeError('Invalid settings storage response')
       if (generation !== storageGeneration) return
       if (!response.accepted || response.epoch !== currentEpoch) {
@@ -309,15 +332,16 @@ export function useSettingsStorage<T extends object>(
         return
       }
 
-      inFlightPatch = null
+      inFlightOperations = null
       // onChanged 可能已收到相同或更新的版本，此时仍需去掉在途补丁的覆盖。
       if (!applyCanonicalValue(response.storedValue, response.revision)) renderCanonicalValue()
       void flushQueuedPatch()
     } catch (error) {
+      if (inFlightOperations !== operations) return
       if (error instanceof StaleStorageGenerationError || generation !== storageGeneration) return
 
-      queuedPatch = mergeSettingsStoragePatches(patch, queuedPatch)
-      inFlightPatch = null
+      pendingOperations = [...operations, ...pendingOperations]
+      inFlightOperations = null
       renderCanonicalValue()
       onError(error)
     }
@@ -439,9 +463,19 @@ export function useSettingsStorage<T extends object>(
     void flushQueuedPatch()
   }
 
-  function flushBeforeLeave() {
+  function flushBeforeLeave(event?: Event) {
     writeLocalValue(state)
     cancelWriteTimer()
+    // pagehide 后当前上下文可能直接销毁，不能等上一笔回执才发送最后一次修改。
+    // 保留尚未确认操作的原 operationId，让后台按原编号跳过已处理项，避免重放旧字段覆盖其他标签页。
+    if (
+      event?.type === 'pagehide' &&
+      inFlightOperations &&
+      (pendingOperations.length > 0 || !isSettingsStoragePatchEmpty(queuedPatch))
+    ) {
+      pendingOperations = [...inFlightOperations, ...pendingOperations]
+      inFlightOperations = null
+    }
     void flushQueuedPatch()
   }
   function onVisibilityChange() {

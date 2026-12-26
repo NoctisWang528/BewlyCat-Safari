@@ -2,9 +2,11 @@
 import { useI18n } from 'vue-i18n'
 
 import Select from '~/components/Select.vue'
+import Slider from '~/components/Slider.vue'
 import { useConfirmDialog } from '~/composables/useConfirmDialog'
 import { settings } from '~/logic'
 import type { MomentsGridColumns, TabsPosition } from '~/logic/storage'
+import { momentsPresets, momentsSizeLimits } from '~/utils/momentsLayout'
 
 import SettingsItem from '../../components/SettingsItem.vue'
 import SettingsItemGroup from '../../components/SettingsItemGroup.vue'
@@ -35,38 +37,43 @@ const showBewlySections = computed(
 )
 const showOriginalSections = computed(() => props.scope !== 'bewly')
 
-const pluginComponentOptions = computed(() => [
+const pluginComponentOptions = [
   {
-    setting: 'momentsSidebarShowUserCard' as const,
-    label: t('settings.moments_show_user_card'),
+    setting: 'momentsSidebarShowUserCard',
     labelKey: 'settings.moments_show_user_card',
     icon: 'i-tabler-user-square-rounded',
   },
   {
-    setting: 'momentsSidebarShowPublish' as const,
-    label: t('settings.moments_show_publish'),
-    labelKey: undefined,
+    setting: 'momentsSidebarShowPublish',
+    labelKey: 'settings.moments_show_publish',
     icon: 'i-tabler-edit',
   },
   {
-    setting: 'momentsSidebarShowLive' as const,
-    label: t('settings.moments_show_live'),
-    labelKey: undefined,
+    setting: 'momentsSidebarShowLive',
+    labelKey: 'settings.moments_show_live',
     icon: 'i-tabler-live-photo',
   },
   {
-    setting: 'momentsSidebarShowHotSearch' as const,
-    label: t('settings.moments_show_hot_search'),
+    setting: 'momentsSidebarShowHotSearch',
     labelKey: 'settings.moments_show_hot_search',
     icon: 'i-tabler-flame',
   },
   {
-    setting: 'momentsShowUpList' as const,
-    label: t('settings.moments_show_up_list'),
-    labelKey: undefined,
+    setting: 'momentsShowUpList',
+    labelKey: 'settings.moments_show_up_list',
     icon: 'i-tabler-users',
   },
-])
+  {
+    setting: 'momentsShowPinnedUsers',
+    labelKey: 'settings.moments_show_pinned_users',
+    icon: 'i-tabler-pin',
+  },
+  {
+    setting: 'momentsShowPinnedGroups',
+    labelKey: 'settings.moments_show_pinned_groups',
+    icon: 'i-tabler-folder',
+  },
+] as const
 
 const originalComponentOptions = computed(() => [
   {
@@ -100,6 +107,34 @@ const originalComponentOptions = computed(() => [
     icon: 'i-tabler-users',
   },
 ])
+
+const presetOptions = computed(() =>
+  momentsPresets.map((value) => ({
+    value,
+    label: t(`settings.moments_preset_${value}`),
+  })),
+)
+const sizeOptions = computed(
+  () =>
+    [
+      { key: 'sidebarWidth', label: t('settings.moments_sidebar_width') },
+      { key: 'pageMaxWidth', label: t('settings.moments_page_max_width') },
+    ] as const,
+)
+
+const cardWidthOptions = computed(() => {
+  const { min, max } = momentsSizeLimits.cardMaxWidth
+  const step = 40
+  const values = new Set(Array.from({ length: (max - min) / step + 1 }, (_, i) => min + i * step))
+  const current = settings.value.momentsLayout.cardMaxWidth
+  if (current) values.add(current)
+  return [
+    { label: t('settings.moments_size_auto'), value: 0 },
+    ...Array.from(values)
+      .sort((a, b) => a - b)
+      .map((value) => ({ label: `${value} px`, value })),
+  ]
+})
 
 const openModeOptions = computed(() => [
   {
@@ -183,6 +218,18 @@ const momentsTabsPositionOptions = computed<{ label: string; value: TabsPosition
         warning-desc
       >
         <SettingsItem
+          :title="$t('settings.moments_layout_preset')"
+          :desc="$t('settings.moments_layout_preset_desc')"
+          right-width="auto"
+        >
+          <Select
+            v-model="settings.momentsLayout.preset"
+            :aria-label="$t('settings.moments_layout_preset')"
+            :options="presetOptions"
+            w="180px"
+          />
+        </SettingsItem>
+        <SettingsItem
           :title="$t('settings.moments_visible_components')"
           :desc="$t('settings.moments_visible_components_plugin_desc')"
         >
@@ -195,8 +242,9 @@ const momentsTabsPositionOptions = computed<{ label: string; value: TabsPosition
               <SettingsToggleTag
                 v-for="option in pluginComponentOptions"
                 :key="option.setting"
-                v-model="settings[option.setting]"
-                :label="option.label"
+                :model-value="settings[option.setting] ?? settings.momentsShowUpList"
+                @update:model-value="settings[option.setting] = $event"
+                :label="t(option.labelKey)"
                 :icon="option.icon"
                 :data-settings-key="option.labelKey"
                 :search-key="option.labelKey"
@@ -216,6 +264,23 @@ const momentsTabsPositionOptions = computed<{ label: string; value: TabsPosition
             :options="gridColumnOptions"
             w="160px"
             @update:model-value="selectGridColumns"
+          />
+        </SettingsItem>
+        <SettingsItem v-for="item in sizeOptions" :key="item.key" :title="item.label">
+          <Slider
+            v-model="settings.momentsLayout[item.key]"
+            v-bind="momentsSizeLimits[item.key]"
+            :aria-label="item.label"
+            editable
+            unit="px"
+          />
+        </SettingsItem>
+        <SettingsItem :title="$t('settings.moments_card_max_width')" right-width="auto">
+          <Select
+            v-model="settings.momentsLayout.cardMaxWidth"
+            :aria-label="$t('settings.moments_card_max_width')"
+            :options="cardWidthOptions"
+            w="160px"
           />
         </SettingsItem>
         <SettingsItem :title="$t('settings.moments_tabs_position')" right-width="auto">
